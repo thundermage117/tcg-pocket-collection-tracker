@@ -38,7 +38,7 @@ interface PackControlsProps {
   tier: TierOption
   defaultTier: TierOption
   reachable: (key: TierOption) => boolean
-  canWeigh: boolean // the rarity has tiers to weigh, so the Count higher tiers more switch can work
+  canWeigh: boolean // the rarity has tiers to weigh, so the Weighted tiers switch can work
   kind: KindOption
   onlyMissing: boolean
   series: string
@@ -55,6 +55,9 @@ const tierRange = { hot: 'SSS–S', top: 'SSS–A' }
 function activeFilters({ rank, rarity, tier, defaultTier, kind, onlyMissing, series, hideComplete, hasCollection }: PackControlsProps) {
   const chips: { key: string; label: string; reset: Record<string, undefined> }[] = []
   if (rank !== 'new') {
+    if (rank === 'value') {
+      chips.push({ key: 'weigh', label: weighLabel, reset: { rank: undefined } })
+    }
     if (hasCollection && !onlyMissing) {
       chips.push({ key: 'owned', label: 'Owned cards count too', reset: { owned: undefined } })
     }
@@ -75,7 +78,7 @@ function activeFilters({ rank, rarity, tier, defaultTier, kind, onlyMissing, ser
 }
 
 export function PackControls(props: PackControlsProps) {
-  const { rank, rarity, defaultRarity, canWeigh, update } = props
+  const { rank, rarity, defaultRarity, update } = props
   const [sheetOpen, setSheetOpen] = useState(false)
   const chips = activeFilters(props)
 
@@ -117,26 +120,7 @@ export function PackControls(props: PackControlsProps) {
         </div>
       </div>
       {/* under the whole row, not inside Rank by, so the row's controls stay aligned on their tabs */}
-      <div className="-mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 px-0.5">
-        <p className="text-xs text-neutral-400">{rankDescriptions[rank]}</p>
-        {/* the weighted ranking is a variant of Odds, not a goal of its own, so it's a switch on Odds rather than a third tab */}
-        {rank !== 'new' && (
-          <label
-            htmlFor="packs-weigh"
-            className={cn('flex items-center gap-2 text-sm text-neutral-300', canWeigh ? 'cursor-pointer' : 'cursor-not-allowed opacity-50')}
-            // ☆☆☆ and Crown Rare can't be traded, so they have no tiers to weigh
-            title={canWeigh ? rankDescriptions.value : `${showRarity(rarity)} cards have no tiers to weigh`}
-          >
-            <Switch
-              id="packs-weigh"
-              checked={rank === 'value'}
-              disabled={!canWeigh}
-              onCheckedChange={(on) => update({ rank: on ? 'value' : undefined, goal: undefined, sort: undefined })}
-            />
-            {weighLabel}
-          </label>
-        )}
-      </div>
+      <p className="-mt-2 px-0.5 text-xs text-neutral-400">{rankDescriptions[rank]}</p>
 
       {chips.length > 0 && (
         <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] sm:hidden">
@@ -177,6 +161,7 @@ export function PackControls(props: PackControlsProps) {
 function MoreFilters({
   rank,
   rarity,
+  canWeigh,
   tier,
   defaultTier,
   reachable,
@@ -240,6 +225,23 @@ function MoreFilters({
       )}
       <TabsFilter label="Series" options={seriesOptions} value={series} onChange={(x) => update({ series: x === 'All' ? undefined : x })} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 sm:pb-2">
+        {/* the weighted ranking is a variant of Odds, not a goal of its own, so it's a switch rather than a third tab */}
+        {value && (
+          <label
+            htmlFor={`${idPrefix}-weigh`}
+            className={cn('flex items-center gap-2 text-sm text-neutral-300', canWeigh ? 'cursor-pointer' : 'cursor-not-allowed opacity-50')}
+            // ☆☆☆ and Crown Rare can't be traded, so they have no tiers to weigh
+            title={canWeigh ? rankDescriptions.value : `${showRarity(rarity)} cards have no tiers to weigh`}
+          >
+            <Switch
+              id={`${idPrefix}-weigh`}
+              checked={rank === 'value'}
+              disabled={!canWeigh}
+              onCheckedChange={(on) => update({ rank: on ? 'value' : undefined, goal: undefined, sort: undefined })}
+            />
+            {weighLabel}
+          </label>
+        )}
         {value && hasCollection && (
           <label htmlFor={`${idPrefix}-only-missing`} className="flex cursor-pointer items-center gap-2 text-sm text-neutral-300">
             <Switch id={`${idPrefix}-only-missing`} checked={onlyMissing} onCheckedChange={(on) => update({ owned: on ? undefined : '1' })} />

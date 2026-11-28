@@ -26,7 +26,7 @@ export const rankOptions = ['new', 'chance', 'value'] as const
 export type Rank = (typeof rankOptions)[number]
 export const rankTabs = ['new', 'chance'] as const
 export const rankLabels: Record<Rank, string> = { new: 'New cards', chance: 'Odds', value: 'Odds by tier' }
-export const weighLabel = 'Count higher tiers more'
+export const weighLabel = 'Weighted tiers'
 export const rankDescriptions: Record<Rank, string> = {
   new: "The most cards you're missing per pack, on average",
   chance: 'The best odds of at least one card that matches your filters',
