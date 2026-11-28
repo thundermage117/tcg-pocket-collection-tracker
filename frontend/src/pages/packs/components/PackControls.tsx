@@ -97,8 +97,8 @@ export function PackControls(props: PackControlsProps) {
               // the params ?rank= replaced, so a saved old view can't come back
               goal: undefined,
               sort: undefined,
-              // New cards and Odds start on different rarities
-              ...((x === 'new') !== (rank === 'new') && { rarity: undefined, owned: undefined }),
+              // the rarity carries over (both tabs start on All); "only missing" is Odds' own setting
+              ...((x === 'new') !== (rank === 'new') && { owned: undefined }),
             })
           }
         />

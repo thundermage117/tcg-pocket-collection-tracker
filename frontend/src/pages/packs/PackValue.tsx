@@ -47,8 +47,8 @@ export default function PackValue() {
   const { get, update } = useUrlFilters('packs-view', ['rank', 'goal', 'sort', 'rarity', 'tier', 'kind'])
   const wantedRank = parseRank(get)
   const completion = wantedRank === 'new'
-  // New cards starts on every card, Odds on ☆☆; crossing between them drops the rarity back to that
-  const defaultRarity = completion ? 'all' : '☆☆'
+  // both tabs start on every rarity; Odds then starts on A+ (defaultTier), so commons don't swamp it
+  const defaultRarity = 'all'
   const rarity = rarityOptions.find((r) => raritySlug[r] === get('rarity')) ?? defaultRarity
   // global tiers: a rarity can't be A+ or S+ when none of its cards reach them (no ◊ is above B)
   const bestTier = bestTierOf(rarity)
