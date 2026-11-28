@@ -190,8 +190,7 @@ export default function PackValue() {
           <Faq q="What's the difference between the two tabs?">
             {rankLabels.new}: how many cards you're missing one pack gives on average, of the chosen rarity, any tier. It's for filling in your collection.{' '}
             {rankLabels.chance}: how often one pack gives at least one card you want (the chosen rarity, tier and style); an A counts the same as an SSS. Turn
-            on “{weighLabel}” to rank the same cards with better ones counting for more. Each pack leads with the number it's ranked by, and lists the other
-            tab's number below it.
+            on “{weighLabel}” to rank the same cards with better ones counting for more. Each pack leads with the number it's ranked by.
           </Faq>
           <Faq q="What does “Driven by” show?">
             The cards the pack's number mostly comes from, with each one's share. It shows when a pack leads because of a few common cards you're missing rather
@@ -220,7 +219,7 @@ export default function PackValue() {
                 It's the number packs are ranked by with “{weighLabel}” on. Each card that counts is weighed by its tier: an A counts as 1, an S as 2, an SS as
                 4, an SSS as 8, and each tier below A as half the one above. Each card's weight times its chance to be in a pack, added up, is what one pack
                 gives on average. So a pack can come first on one SSS, or on several A cards that show up often. The doubling is a rule of thumb, not a market
-                price. “Top tiers” shows how often a pack gives an S+ and an SS+.
+                price.
               </Faq>
               <Faq q="What's the bar under the number?">
                 The pack's number as a share of the best pack's on show, so you can see how close the ranking is. Two packs at 98% and 100% are about the same.

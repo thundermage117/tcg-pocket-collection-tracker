@@ -20,7 +20,6 @@ import {
   scoreOf,
   showRarity,
   type TargetFilters,
-  topHits,
   valueScaleTitle,
   valueStat,
 } from '../types'
@@ -49,7 +48,7 @@ export function PackSummary({ pack, next, filters, rank, children }: Props) {
   const quality = rank === 'value'
   const perPack = newPerPack(pack.expectedNew)
   const value = valueStat(pack.weighted)
-  const others = otherStats(pack, rank, collection !== undefined)
+  const others = otherStats(pack, rank)
   const top = scoreOf(pack, rank)
   const gap = next && top > 0 ? 1 - scoreOf(next, rank) / top : undefined
 
@@ -110,12 +109,8 @@ export function PackSummary({ pack, next, filters, rank, children }: Props) {
               {gap < 0.005 ? 'level with it' : `within ${Math.max(1, Math.round(100 * gap))}%`}.
             </p>
           )}
-          {quality && pack.perPack > 0 && pack.topOdds.length > 0 && (
-            <p className="mt-1 text-sm text-neutral-200 tabular-nums">
-              <span className="text-neutral-400">Top tiers:</span> {topHits(pack)}
-            </p>
-          )}
-          {!completion && (
+          {/* Driven by already names the best cards under the other two */}
+          {rank === 'chance' && (
             <p className="mt-1 flex items-center gap-1.5 text-xs text-neutral-400">
               <span className="truncate">
                 {highlight === pack.wanted[0] ? (filters.onlyMissing ? "Best card you're missing" : 'Best matching card') : 'Top card'}:{' '}

@@ -24,7 +24,6 @@ import {
   scaleName,
   scoreOf,
   type TargetFilters,
-  topHits,
   valueScaleTitle,
   valueStat,
 } from '../types'
@@ -54,7 +53,7 @@ export function PackCard({ pack, position, filters, rank, range, expanded, onTog
   // the headline is the number the packs are sorted by
   const headline = completion ? completionStat(pack, filters.rarity) : quality ? valueStat(pack.weighted) : packStat(pack, filters)
   const score = scoreOf(pack, rank)
-  const others = otherStats(pack, rank, collection !== undefined)
+  const others = otherStats(pack, rank)
   const share = range.max > 0 ? Math.round((100 * score) / range.max) : 0
   const toggleLabel = expanded
     ? 'Show less'
@@ -155,17 +154,11 @@ export function PackCard({ pack, position, filters, rank, range, expanded, onTog
             <span className="shrink-0 text-xs text-neutral-400 tabular-nums">{share === 100 ? 'best' : `${share}% of best`}</span>
           </div>
         )}
-        {/* the other tab's number, so a pack can be compared without switching */}
-        {others.length > 0 && <OtherStats parts={others} className={cn('text-neutral-500', !expanded && 'hidden sm:flex')} />}
+        {/* the details sit behind Show more, so a closed card is its number, its bar and its tiers */}
+        {others.length > 0 && <OtherStats parts={others} className={cn('text-neutral-500', !expanded && 'hidden')} />}
         {/* two fit on one line at card width; the banner names three */}
-        <Drivers pack={pack} rank={rank} count={2} className={cn(!expanded && 'hidden sm:flex')} />
-        {/* why a pack with worse odds can rank higher by tier: how often the card is a top-tier one */}
-        {quality && score > 0 && pack.topOdds.length > 0 && (
-          <p className={cn('text-xs text-neutral-300 tabular-nums', !expanded && 'hidden sm:block')}>
-            <span className="text-neutral-500">Top tiers:</span> {topHits(pack)}
-          </p>
-        )}
-        {countLine && <p className={cn('text-xs text-neutral-500', !expanded && 'hidden sm:block')}>{countLine}</p>}
+        <Drivers pack={pack} rank={rank} count={2} className={cn(!expanded && 'hidden')} />
+        {countLine && <p className={cn('text-xs text-neutral-500', !expanded && 'hidden')}>{countLine}</p>}
       </div>
 
       {completion && <OwnedBar pack={pack} />}

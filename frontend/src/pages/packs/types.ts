@@ -102,16 +102,6 @@ export const packOdds = (p: number) => (p >= 0.5 ? `${Math.round(100 * p)}% of p
 /** The verb after packOdds: "1 in 28 packs gives", "83% of packs give". */
 export const gives = (p: number) => (p >= 0.5 ? 'give' : 'gives')
 
-/** The odds of a top-tier card, which is what weighing by tier ranks higher:"S+ 1 in 95 · SS+ 1 in 240", "S+ 1 in 400 · no SS+". */
-export function topHits(pack: PackRow) {
-  return pack.topOdds
-    .map(({ tier, perPack }) => {
-      const name = `${tiers[tier].name}${tier === 0 ? '' : '+'}`
-      return perPack > 0 ? `${name} ${perPack >= 0.5 ? `${Math.round(100 * perPack)}%` : oneIn(perPack)}` : `no ${name}`
-    })
-    .join(' · ')
-}
-
 export const fill = (x: number, { min, max }: Range) => (max > min ? 0.08 + (0.92 * (x - min)) / (max - min) : 1)
 
 /** A pack's place under the Value ranking that isn't selected: "#4 most likely". */
@@ -195,21 +185,9 @@ export const valueScaleTitle = 'An A-tier card counts as 1, an S as 2, an SS as 
 /** A pack's score under a ranking: what the page sorts by and the bars compare. */
 export const scoreOf = (pack: PackRow, rank: Rank) => (rank === 'new' ? pack.expectedNew : rank === 'value' ? pack.weighted : pack.perPack)
 
-/**
- * The tabs' other number, small under the headline, so comparing doesn't need a switch: "Odds 1 in 59 packs" or
- * "New cards ≈1.8 new cards per pack". The tier-weighted number only shows while its switch is on, as the headline.
- */
-export function otherStats(pack: PackRow, rank: Rank, hasCollection: boolean) {
-  const parts: string[] = []
-  // logged out every card counts as missing, so "new cards" would only be the pull rate
-  if (rank !== 'new' && hasCollection && pack.missing > 0 && pack.expectedNew > 0) {
-    const n = newPerPack(pack.expectedNew)
-    parts.push(`${rankLabels.new} ${n.stat} ${n.caption}`)
-  }
-  if (rank !== 'chance' && pack.perPack > 0) {
-    parts.push(`${rankLabels.chance} ${packOdds(pack.perPack)}`)
-  }
-  return parts
+/** With Weighted tiers on, the plain odds under its headline, so "1 A-card's worth every 24 packs" has a familiar number beside it. */
+export function otherStats(pack: PackRow, rank: Rank) {
+  return rank === 'value' && pack.perPack > 0 ? [`${rankLabels.chance} ${packOdds(pack.perPack)}`] : []
 }
 
 /** The cards a pack's score comes from, under a ranking that has one (Odds' headline already says what counts). */
