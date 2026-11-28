@@ -43,16 +43,14 @@ interface PackControlsProps {
   onlyMissing: boolean
   series: string
   seriesOptions: string[]
-  hideComplete: boolean
   hasCollection: boolean // logged in, maybe still loading: "only missing" means something
-  collectionLoaded: boolean // "hide fully owned" needs the cards
   update: (changes: Record<string, string | undefined>) => void
 }
 
 const tierRange = { hot: 'SSS–S', top: 'SSS–A' }
 
 /** The secondary filters that are off their default, each with the URL change that resets it. */
-function activeFilters({ rank, tier, defaultTier, kind, onlyMissing, series, hideComplete, hasCollection }: PackControlsProps) {
+function activeFilters({ rank, tier, defaultTier, kind, onlyMissing, series, hasCollection }: PackControlsProps) {
   const chips: { key: string; label: string; reset: Record<string, undefined> }[] = []
   if (rank !== 'new') {
     if (rank === 'value') {
@@ -70,9 +68,6 @@ function activeFilters({ rank, tier, defaultTier, kind, onlyMissing, series, hid
   }
   if (series !== 'All') {
     chips.push({ key: 'series', label: `Series ${series}`, reset: { series: undefined } })
-  }
-  if (hideComplete) {
-    chips.push({ key: 'hide', label: 'Hiding fully owned', reset: { hide: undefined } })
   }
   return chips
 }
@@ -169,9 +164,7 @@ function MoreFilters({
   onlyMissing,
   series,
   seriesOptions,
-  hideComplete,
   hasCollection,
-  collectionLoaded,
   update,
   idPrefix,
   compact = false,
@@ -253,12 +246,6 @@ function MoreFilters({
           <label htmlFor={`${idPrefix}-only-missing`} className="flex cursor-pointer items-center gap-2 text-sm text-neutral-300">
             <Switch id={`${idPrefix}-only-missing`} checked={onlyMissing} onCheckedChange={(on) => update({ owned: on ? undefined : '1' })} />
             Only cards I'm missing
-          </label>
-        )}
-        {collectionLoaded && (
-          <label htmlFor={`${idPrefix}-hide-complete`} className="flex cursor-pointer items-center gap-2 text-sm text-neutral-300">
-            <Switch id={`${idPrefix}-hide-complete`} checked={hideComplete} onCheckedChange={(on) => update({ hide: on ? '1' : undefined })} />
-            Hide fully owned
           </label>
         )}
         <CountAltSwitch id={`${idPrefix}-count-alt`} />

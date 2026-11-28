@@ -42,7 +42,7 @@ export default function PackValue() {
   // logged in, collection on its way: "only missing" has to wait for it
   const collectionPending = userLoading || (Boolean(user) && (accountLoading || collectionLoading))
   const hasCollection = Boolean(collection) || collectionPending
-  // filters live in the URL (?rarity=3d&tier=hot&kind=trainer&owned=1&series=B&hide=1); rarity, tier and style are
+  // filters live in the URL (?rarity=3d&tier=hot&kind=trainer&owned=1&series=B); rarity, tier and style are
   // remembered for the next visit
   // goal and sort are what ?rank= replaced: still read (parseRank) so old links and saved views keep their ranking
   const { get, update } = useUrlFilters('packs-view', ['rank', 'goal', 'sort', 'rarity', 'tier', 'kind'])
@@ -69,7 +69,6 @@ export default function PackValue() {
   const ranked = !completion || hasCollection
   // completion counts every card you're missing, whatever its tier or style
   const onlyMissing = hasCollection && (completion || get('owned') !== '1')
-  const hideComplete = get('hide') === '1'
   const waiting = collectionPending && onlyMissing
   const [expanded, setExpanded] = useState<string | undefined>()
   const howItWorks = useRef<HTMLDetailsElement>(null)
@@ -96,9 +95,10 @@ export default function PackValue() {
   const seriesOptions = useMemo(() => ['All', ...new Set(all.map((b) => b.expansionId[0]))], [all])
   const series = seriesOptions.find((x) => x === get('series')) ?? 'All'
 
-  const packs = all
-    .filter((b) => series === 'All' || b.expansionId.startsWith(series))
-    .filter((b) => !(hideComplete && collection && b.missing === 0))
+  const inSeries = all.filter((b) => series === 'All' || b.expansionId.startsWith(series))
+  const packs = inSeries
+    // a pack you own every card of (of the chosen rarity) has nothing left to give
+    .filter((b) => !(collection && b.missing === 0))
     // unranked packs stay in release order
     .toSorted((a, b) => (ranked ? score(b) - score(a) : 0))
   // against the best pack on show; scores start at zero so "twice as likely" looks twice as long
@@ -142,9 +142,7 @@ export default function PackValue() {
         onlyMissing={onlyMissing}
         series={series}
         seriesOptions={seriesOptions}
-        hideComplete={hideComplete}
         hasCollection={hasCollection}
-        collectionLoaded={Boolean(collection)}
         update={update}
       />
 
@@ -167,7 +165,9 @@ export default function PackValue() {
           <SkeletonGrid count={6} className="gap-4 sm:grid-cols-2 lg:grid-cols-3" itemClassName="h-80" />
         </>
       ) : packs.length === 0 ? (
-        <p className="py-12 text-center text-neutral-400">No packs match these filters.</p>
+        <p className="py-12 text-center text-neutral-400">
+          {inSeries.length > 0 ? `You own every ${rarity === 'all' ? 'card' : showRarity(rarity)} in these packs.` : 'No packs match these filters.'}
+        </p>
       ) : (
         <div className="grid grid-flow-row-dense gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {packs.map((pack, i) => (
