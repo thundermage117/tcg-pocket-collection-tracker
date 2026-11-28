@@ -38,6 +38,14 @@ export interface BoosterValue {
   expectedNew: number // missing cards one pack gives on average: the sum of each one's chance to be in it
   topOdds: { tier: number; perPack: number }[] // chance one pack gives a wanted card at or above each of topTiers
   weighted: number // tier-weighted value one pack gives on average, over `wanted`: each card's chance × tierWeight
+  newDrivers: Driver[] // the missing cards that make up most of expectedNew
+  valueDrivers: Driver[] // the wanted cards that make up most of weighted
+}
+
+/** A card's share of a pack's score (0–1). */
+export interface Driver {
+  card: Card
+  share: number
 }
 
 const A_TIER = tiers.findIndex((t) => t.name === 'A')
@@ -107,6 +115,17 @@ function topTiers({ rarity, maxTier }: PackFilters) {
   return (best > sPlus - 1 ? [best + 1, best] : [sPlus, sPlus - 1]).filter((t) => t < Math.min(maxTier, tiers.length - 1))
 }
 
+/** The cards with the biggest part of a score, biggest first, each with its share of the total. */
+function topDrivers(parts: { card: Card; part: number }[], total: number, count = 3): Driver[] {
+  return total > 0
+    ? parts
+        .filter((x) => x.part > 0)
+        .toSorted((a, b) => b.part - a.part)
+        .slice(0, count)
+        .map((x) => ({ card: x.card, share: x.part / total }))
+    : []
+}
+
 export function getBoosterValues(collection: Collection | undefined, filters: PackFilters = defaultPackFilters): BoosterValue[] {
   const result: BoosterValue[] = []
   const top = topTiers(filters)
@@ -127,6 +146,12 @@ export function getBoosterValues(collection: Collection | undefined, filters: Pa
         mix.total++
         mix.owned += ownsCard(collection, c) ? 1 : 0
       }
+      // each card's part of a score, so a pack can say which cards put it where it is
+      const chanceOf = (c: Card) => (expansion.packStructure ? pullRateForSpecificCard(expansion, pack.name, c) / 100 : 0)
+      const newParts = missing.map((c) => ({ card: c, part: chanceOf(c) }))
+      const valueParts = wanted.map((c) => ({ card: c, part: tierWeight(c) * chanceOf(c) }))
+      const expectedNew = newParts.reduce((sum, x) => sum + x.part, 0)
+      const weighted = valueParts.reduce((sum, x) => sum + x.part, 0)
       result.push({
         expansionId: expansion.id,
         expansionName: expansion.name,
@@ -141,12 +166,14 @@ export function getBoosterValues(collection: Collection | undefined, filters: Pa
         best: cards[0],
         perPack: wanted.length && expansion.packStructure ? pullRate(wanted, expansion, pack, false) : 0,
         // by linearity, the expected number of distinct missing cards in one pack (pullRateForSpecificCard is a percent)
-        expectedNew: expansion.packStructure ? missing.reduce((sum, c) => sum + pullRateForSpecificCard(expansion, pack.name, c) / 100, 0) : 0,
+        expectedNew,
         topOdds: top.map((tier) => {
           const hits = wanted.filter((c) => (tierFor(c) ?? Number.POSITIVE_INFINITY) <= tier)
           return { tier, perPack: hits.length && expansion.packStructure ? pullRate(hits, expansion, pack, false) : 0 }
         }),
-        weighted: expansion.packStructure ? wanted.reduce((sum, c) => sum + (tierWeight(c) * pullRateForSpecificCard(expansion, pack.name, c)) / 100, 0) : 0,
+        weighted,
+        newDrivers: topDrivers(newParts, expectedNew),
+        valueDrivers: topDrivers(valueParts, weighted),
       })
     }
   }

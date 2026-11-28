@@ -1,4 +1,4 @@
-// Personal fork: the packs page's controls. Goal and Rarity are what most visits change, so they're always on show;
+// Personal fork: the packs page's controls. Rank by and Rarity are what most visits change, so they're always on show;
 // the rest sit on a second row on desktop and behind "Filters" (a bottom sheet, with removable chips) on phones.
 import { SlidersHorizontal, X } from 'lucide-react'
 import { useState } from 'react'
@@ -12,19 +12,17 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { PackRarity } from '@/lib/packValue'
 import { tiers } from '@/lib/rankings'
 import {
-  type Goal,
-  goalLabels,
-  goalOptions,
   type KindOption,
   kindOptions,
+  type Rank,
+  rankDescriptions,
+  rankLabels,
+  rankOptions,
   rarityOptions,
   raritySlug,
-  type SortOption,
   scaleName,
   showKind,
   showRarity,
-  sortLabels,
-  sortOptions,
   type TierOption,
   tierLabel,
   tierMax,
@@ -32,14 +30,13 @@ import {
 } from '../types'
 
 interface PackControlsProps {
-  goal: Goal
+  rank: Rank
   rarity: PackRarity
   defaultRarity: PackRarity
   tier: TierOption
   defaultTier: TierOption
   reachable: (key: TierOption) => boolean
-  sort: SortOption
-  canSortByQuality: boolean // the rarity has tiers to weigh
+  canWeigh: boolean // the rarity has tiers to weigh, so Best value can rank it
   kind: KindOption
   onlyMissing: boolean
   series: string
@@ -53,9 +50,9 @@ interface PackControlsProps {
 const tierRange = { hot: 'SSS–S', top: 'SSS–A' }
 
 /** The secondary filters that are off their default, each with the URL change that resets it. */
-function activeFilters({ goal, rarity, tier, defaultTier, sort, kind, onlyMissing, series, hideComplete, hasCollection }: PackControlsProps) {
+function activeFilters({ rank, rarity, tier, defaultTier, kind, onlyMissing, series, hideComplete, hasCollection }: PackControlsProps) {
   const chips: { key: string; label: string; reset: Record<string, undefined> }[] = []
-  if (goal === 'value') {
+  if (rank !== 'new') {
     if (hasCollection && !onlyMissing) {
       chips.push({ key: 'owned', label: 'Owned cards count too', reset: { owned: undefined } })
     }
@@ -64,9 +61,6 @@ function activeFilters({ goal, rarity, tier, defaultTier, sort, kind, onlyMissin
     }
     if (kind !== 'all') {
       chips.push({ key: 'kind', label: showKind(kind), reset: { kind: undefined } })
-    }
-    if (sort !== 'odds') {
-      chips.push({ key: 'sort', label: `Ranked by ${sortLabels[sort].toLowerCase()}`, reset: { sort: undefined } })
     }
   }
   if (series !== 'All') {
@@ -79,20 +73,36 @@ function activeFilters({ goal, rarity, tier, defaultTier, sort, kind, onlyMissin
 }
 
 export function PackControls(props: PackControlsProps) {
-  const { goal, rarity, defaultRarity, update } = props
+  const { rank, rarity, defaultRarity, canWeigh, update } = props
   const [sheetOpen, setSheetOpen] = useState(false)
   const chips = activeFilters(props)
 
   return (
     <div className="mb-5 space-y-3">
       <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
-        <TabsFilter
-          label="Goal"
-          options={goalOptions}
-          value={goal}
-          show={(x) => goalLabels[x]}
-          onChange={(x) => update({ goal: x === 'value' ? undefined : x, rarity: undefined, owned: undefined })}
-        />
+        <div className="flex flex-col gap-1">
+          <TabsFilter
+            label="Rank by"
+            options={rankOptions}
+            value={rank}
+            show={(x) => rankLabels[x]}
+            onChange={(x) =>
+              update({
+                rank: x === 'chance' ? undefined : x,
+                // the params ?rank= replaced, so a saved old view can't come back
+                goal: undefined,
+                sort: undefined,
+                // Most new cards and the other two start on different rarities
+                ...((x === 'new') !== (rank === 'new') && { rarity: undefined, owned: undefined }),
+              })
+            }
+          />
+          <p className="px-0.5 text-xs text-neutral-400">
+            {rankDescriptions[rank]}
+            {/* ☆☆☆ and Crown Rare can't be traded, so they have no tiers to weigh */}
+            {!canWeigh && rank !== 'new' && ` · Best value needs tiers, which ${showRarity(rarity)} has none of`}
+          </p>
+        </div>
         <Button variant="outline" className="ml-auto h-[38px] border-neutral-700 sm:hidden" onClick={() => setSheetOpen(true)}>
           <SlidersHorizontal />
           Filters
@@ -146,15 +156,13 @@ export function PackControls(props: PackControlsProps) {
   )
 }
 
-/** Everything but Goal and Rarity; `compact` (the phone sheet) names the tier ranges instead of drawing their chips. */
+/** Everything but Rank by and Rarity; `compact` (the phone sheet) names the tier ranges instead of drawing their chips. */
 function MoreFilters({
-  goal,
+  rank,
   rarity,
   tier,
   defaultTier,
   reachable,
-  sort,
-  canSortByQuality,
   kind,
   onlyMissing,
   series,
@@ -166,7 +174,8 @@ function MoreFilters({
   idPrefix,
   compact = false,
 }: PackControlsProps & { idPrefix: string; compact?: boolean }) {
-  const value = goal === 'value'
+  // Most new cards counts every missing card, so the which-cards filters are for the other two
+  const value = rank !== 'new'
   return (
     <>
       {value && (
@@ -208,15 +217,6 @@ function MoreFilters({
             ))}
           </ToggleGroup>
         </div>
-      )}
-      {value && canSortByQuality && (
-        <TabsFilter
-          label="Rank by"
-          options={sortOptions}
-          value={sort}
-          show={(x) => sortLabels[x]}
-          onChange={(x) => update({ sort: x === 'odds' ? undefined : x })}
-        />
       )}
       {value && rarity === '☆☆' && (
         <TabsFilter label="Style" options={kindOptions} value={kind} show={showKind} onChange={(x) => update({ kind: x === 'all' ? undefined : x })} />

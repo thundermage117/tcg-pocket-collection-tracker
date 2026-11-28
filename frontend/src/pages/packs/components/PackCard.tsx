@@ -14,43 +14,48 @@ import { useMainWithAlt } from '@/services/profile/useProfileCollection'
 import {
   completionStat,
   fill,
-  type Goal,
-  type OtherRank,
+  otherStats,
   type PackRow,
   packStat,
   poolLine,
   type Range,
+  type Rank,
   rarityCount,
-  type SortOption,
   scaleName,
+  scoreOf,
   type TargetFilters,
   topHits,
+  valueScaleTitle,
+  valueStat,
 } from '../types'
 import { CardTierBadge } from './CardTierBadge'
+import { Drivers } from './Drivers'
+import { OtherStats } from './OtherStats'
 import { PackPool } from './PackPool'
 
 interface Props {
   pack: PackRow
   position?: number // undefined when there's nothing to rank the packs by
   filters: TargetFilters
-  goal: Goal
-  sort: SortOption
-  other?: OtherRank
+  rank: Rank
+  canWeigh: boolean // the rarity has tiers, so a Best value number means something
   range: Range
   expanded: boolean
   onToggle: () => void
 }
 
-export function PackCard({ pack, position, filters, goal, sort, other, range, expanded, onToggle }: Props) {
+export function PackCard({ pack, position, filters, rank, canWeigh, range, expanded, onToggle }: Props) {
   const { t } = useTranslation(['common/sets', 'common/packs'])
   const { data: collection } = useMainWithAlt()
   const { setSelectedCardId } = useSelectedCard()
   const provisional = pack.minVotes < PROVISIONAL_VOTES
   const complete = collection !== undefined && pack.missing === 0
-  const completion = goal === 'complete'
-  const headline = completion ? completionStat(pack, filters.rarity) : packStat(pack, filters)
-  const quality = !completion && sort === 'quality'
-  const score = completion ? pack.expectedNew : quality ? pack.weighted : pack.perPack
+  const completion = rank === 'new'
+  const quality = rank === 'value'
+  // the headline is the number the packs are sorted by
+  const headline = completion ? completionStat(pack, filters.rarity) : quality ? valueStat(pack.weighted) : packStat(pack, filters)
+  const score = scoreOf(pack, rank)
+  const others = otherStats(pack, rank, canWeigh, collection !== undefined)
   const share = range.max > 0 ? Math.round((100 * score) / range.max) : 0
   const toggleLabel = expanded
     ? 'Show less'
@@ -136,7 +141,7 @@ export function PackCard({ pack, position, filters, goal, sort, other, range, ex
       )}
 
       <div className="space-y-1.5">
-        <p className="text-sm">
+        <p className="text-sm" title={quality ? valueScaleTitle : undefined}>
           <span className="font-semibold tabular-nums text-neutral-100">{headline.stat}</span> <span className="text-neutral-400">{headline.caption}</span>
         </p>
         {/* value's tier strip below says what the odds are made of, so only completion keeps a plain bar */}
@@ -145,18 +150,16 @@ export function PackCard({ pack, position, filters, goal, sort, other, range, ex
         {!completion && score > 0 && (
           <div
             className="flex items-center gap-2"
-            title={
-              quality
-                ? 'How this pack compares with the best one on show, with higher tiers counting for more'
-                : "This pack's odds as a share of the best pack's on show"
-            }
+            title={quality ? "This pack's value as a share of the best pack's on show" : "This pack's chance as a share of the best pack's on show"}
           >
             <Progress value={share} barColor={pack.color} className="h-1.5" />
-            <span className="shrink-0 text-xs text-neutral-400 tabular-nums">
-              {[quality ? undefined : share === 100 ? 'best odds' : `${share}% of best`, other && `#${other.rank} ${other.label}`].filter(Boolean).join(' · ')}
-            </span>
+            <span className="shrink-0 text-xs text-neutral-400 tabular-nums">{share === 100 ? 'best' : `${share}% of best`}</span>
           </div>
         )}
+        {/* the other two rankings' numbers, so a pack can be compared without switching */}
+        {others.length > 0 && <OtherStats parts={others} className={cn('text-neutral-500', !expanded && 'hidden sm:flex')} />}
+        {/* two fit on one line at card width; the banner names three */}
+        <Drivers pack={pack} rank={rank} count={2} className={cn(!expanded && 'hidden sm:flex')} />
         {/* why a pack that hits less often can rank higher under best hits: how often the hit is a top one */}
         {quality && score > 0 && pack.topOdds.length > 0 && (
           <p className={cn('text-xs text-neutral-300 tabular-nums', !expanded && 'hidden sm:block')}>

@@ -17,15 +17,27 @@ export interface Range {
 // Every rarity a booster can give, in the order the game lists them, after 'all'; promos never come from a booster
 export const rarityOptions: PackRarity[] = ['all', '◊', '◊◊', '◊◊◊', '◊◊◊◊', '☆', '☆☆', '☆☆☆', '✵', '✵✵', 'Crown Rare']
 
-/** What the page optimises: the cards you want most (Value) or the most cards you're missing (Completion). */
-export const goalOptions = ['value', 'complete'] as const
-export type Goal = (typeof goalOptions)[number]
-export const goalLabels: Record<Goal, string> = { value: 'Value', complete: 'Completion' }
+/**
+ * What the packs are ranked by, and the number each pack leads with: the most cards you're missing per pack, the
+ * chance of at least one card you want, or that chance with better cards counting for more.
+ */
+export const rankOptions = ['new', 'chance', 'value'] as const
+export type Rank = (typeof rankOptions)[number]
+export const rankLabels: Record<Rank, string> = { new: 'Most new cards', chance: 'Best chance', value: 'Best value' }
+export const rankDescriptions: Record<Rank, string> = {
+  new: 'Fills in your collection fastest',
+  chance: 'Most often gives at least one card you want',
+  value: 'Better cards count for more',
+}
 
-/** How Value ranks: by the chance of any card that counts (Most likely) or by that chance weighted by tier (Best hits). */
-export const sortOptions = ['odds', 'quality'] as const
-export type SortOption = (typeof sortOptions)[number]
-export const sortLabels: Record<SortOption, string> = { odds: 'Most likely', quality: 'Best hits' }
+/** ?rank=, or what the links from before it meant: ?goal=complete was New cards, ?sort=quality was Value. */
+export function parseRank(get: (key: string) => string | undefined): Rank {
+  const rank = rankOptions.find((x) => x === get('rank'))
+  if (rank) {
+    return rank
+  }
+  return get('goal') === 'complete' ? 'new' : get('sort') === 'quality' ? 'value' : 'chance'
+}
 
 // ?rarity= values, readable in a URL where the symbols would be percent-escaped
 export const raritySlug: Record<PackRarity, string> = {
@@ -161,6 +173,48 @@ export function newPerPack(x: number) {
   }
   return x >= 1 ? { stat: `≈${x.toFixed(1)}`, caption: 'new cards per pack' } : { stat: '1 new card', caption: `every ${Math.round(1 / x)} packs` }
 }
+
+/**
+ * The Best value headline: tier-weighted cards per pack, on a scale where one A-tier card is 1 (S 2, SS 4, SSS 8, each
+ * tier below A half the one above). "≈1.3 A-cards' worth per pack" above one, "1 A-card's worth every 5 packs" below.
+ */
+export function valueStat(x: number) {
+  if (x <= 0) {
+    return { stat: '–', caption: 'nothing here counts' }
+  }
+  return x >= 1
+    ? { stat: `≈${x.toFixed(1)} A-cards' worth`, caption: 'per pack' }
+    : { stat: "1 A-card's worth", caption: `every ${Math.round(1 / x)} pack${Math.round(1 / x) === 1 ? '' : 's'}` }
+}
+
+export const valueScaleTitle = 'An A-tier card counts as 1, an S as 2, an SS as 4, an SSS as 8; each tier below A as half the one above'
+
+/** A pack's score under a ranking: what the page sorts by and the bars compare. */
+export const scoreOf = (pack: PackRow, rank: Rank) => (rank === 'new' ? pack.expectedNew : rank === 'value' ? pack.weighted : pack.perPack)
+
+/**
+ * The other two numbers, small under the headline and named like the tabs, so comparing doesn't need a switch:
+ * "Best chance 1 in 59 packs · Best value 1 A-card's worth every 5 packs".
+ */
+export function otherStats(pack: PackRow, rank: Rank, canWeigh: boolean, hasCollection: boolean) {
+  const parts: string[] = []
+  // logged out every card counts as missing, so "new cards" would only be the pull rate
+  if (rank !== 'new' && hasCollection && pack.missing > 0 && pack.expectedNew > 0) {
+    const n = newPerPack(pack.expectedNew)
+    parts.push(`${rankLabels.new} ${n.stat} ${n.caption}`)
+  }
+  if (rank !== 'chance' && pack.perPack > 0) {
+    parts.push(`${rankLabels.chance} ${packOdds(pack.perPack)}`)
+  }
+  if (rank !== 'value' && canWeigh && pack.weighted > 0) {
+    const v = valueStat(pack.weighted)
+    parts.push(`${rankLabels.value} ${v.stat} ${v.caption}`)
+  }
+  return parts
+}
+
+/** The cards a pack's score comes from, under a ranking that has one (Best chance's headline already says what counts). */
+export const driversOf = (pack: PackRow, rank: Rank) => (rank === 'new' ? pack.newDrivers : rank === 'value' ? pack.valueDrivers : [])
 
 /** The completion headline for a pack: new cards per pack, or "Complete" once every card of the scope is owned. */
 export function completionStat(pack: PackRow, rarity: PackRarity) {

@@ -1,5 +1,6 @@
-// Personal fork: which booster to open, ranked by the chance one pack gives a ☆☆ you want (Value) or by how many cards
-// you're missing one pack gives on average (Completion).
+// Personal fork: which booster to open, ranked by one of three numbers (Rank by): how many cards you're missing one
+// pack gives on average (Most new cards), the chance one pack gives a card you want (Best chance), or that chance with
+// better cards counting for more (Best value). Each pack leads with the number it's ranked by.
 
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useRef, useState } from 'react'
@@ -18,15 +19,15 @@ import { PackOdds } from './components/PackOdds'
 import { PackSummary } from './components/PackSummary'
 import {
   describeTarget,
-  goalOptions,
   kindOptions,
   type PackRow,
+  parseRank,
   type Range,
+  rankLabels,
   rarityOptions,
   raritySlug,
+  scoreOf,
   showRarity,
-  sortLabels,
-  sortOptions,
   type TargetFilters,
   tierMax,
   tierOptions,
@@ -41,10 +42,11 @@ export default function PackValue() {
   const hasCollection = Boolean(collection) || collectionPending
   // filters live in the URL (?rarity=3d&tier=hot&kind=trainer&owned=1&series=B&hide=1); rarity, tier and style are
   // remembered for the next visit
-  const { get, update } = useUrlFilters('packs-view', ['goal', 'rarity', 'tier', 'kind', 'sort'])
-  const goal = goalOptions.find((x) => x === get('goal')) ?? 'value'
-  const completion = goal === 'complete'
-  // each goal has its own default rarity (completion: every card), so switching goal drops the rarity back to it
+  // goal and sort are what ?rank= replaced: still read (parseRank) so old links and saved views keep their ranking
+  const { get, update } = useUrlFilters('packs-view', ['rank', 'goal', 'sort', 'rarity', 'tier', 'kind'])
+  const wantedRank = parseRank(get)
+  const completion = wantedRank === 'new'
+  // Most new cards starts on every card, the other two on ☆☆; crossing between them drops the rarity back to that
   const defaultRarity = completion ? 'all' : '☆☆'
   const rarity = rarityOptions.find((r) => raritySlug[r] === get('rarity')) ?? defaultRarity
   // global tiers: a rarity can't be A+ or S+ when none of its cards reach them (no ◊ is above B)
@@ -57,8 +59,9 @@ export default function PackValue() {
   const tier = reachable(wantedTier) ? wantedTier : 'all'
   // styles are a ☆☆ thing (full art / trainer / rainbow)
   const kind = rarity === '☆☆' ? (kindOptions.find((x) => x === get('kind')) ?? 'all') : 'all'
-  // "best hits" weighs each card by its tier, so it needs a rarity that has tiers (☆☆☆ and Crown Rare don't)
-  const sort = !completion && bestTier !== undefined ? (sortOptions.find((x) => x === get('sort')) ?? 'odds') : 'odds'
+  // Best value weighs each card by its tier, so it needs a rarity that has tiers (☆☆☆ and Crown Rare don't)
+  const canWeigh = bestTier !== undefined
+  const rank = wantedRank === 'value' && !canWeigh ? 'chance' : wantedRank
   // without a collection every pack gives about five new cards: nothing to rank
   const ranked = !completion || hasCollection
   // completion counts every card you're missing, whatever its tier or style
@@ -86,7 +89,7 @@ export default function PackValue() {
     () => getBoosterValues(collection, filters).map((b) => ({ ...b, id: `${b.expansionId}-${b.packName}` })),
     [collection, filters],
   )
-  const score = (b: PackRow) => (completion ? b.expectedNew : sort === 'quality' ? b.weighted : b.perPack)
+  const score = (b: PackRow) => scoreOf(b, rank)
   const seriesOptions = useMemo(() => ['All', ...new Set(all.map((b) => b.expansionId[0]))], [all])
   const series = seriesOptions.find((x) => x === get('series')) ?? 'All'
 
@@ -97,17 +100,6 @@ export default function PackValue() {
     .toSorted((a, b) => (ranked ? score(b) - score(a) : 0))
   // against the best pack on show; scores start at zero so "twice as likely" looks twice as long
   const range: Range = { min: 0, max: Math.max(0, ...packs.map(score)) }
-  // where each pack stands under the other Value ranking, so the two can be compared without flipping "Rank by"
-  const otherScore = (b: PackRow) => (sort === 'quality' ? b.perPack : b.weighted)
-  const otherRanks = new Map(
-    completion || bestTier === undefined
-      ? []
-      : packs
-          .filter((b) => otherScore(b) > 0)
-          .toSorted((a, b) => otherScore(b) - otherScore(a))
-          .map((b, i) => [b.id, { rank: i + 1, label: sortLabels[sort === 'quality' ? 'odds' : 'quality'].toLowerCase() }]),
-  )
-
   return (
     <main className="mx-auto max-w-6xl px-4 pb-12">
       <header className="mb-5">
@@ -118,7 +110,7 @@ export default function PackValue() {
             <>
               Which pack fills in <span className="text-neutral-100">{rarity === 'all' ? 'your collection' : `your ${showRarity(rarity)} cards`}</span> fastest.
             </>
-          ) : sort === 'quality' ? (
+          ) : rank === 'value' ? (
             <>
               Which pack is worth most to open: the chance of <span className="text-neutral-100">{describeTarget(filters)}</span>, with higher tiers counting
               for more.
@@ -136,14 +128,13 @@ export default function PackValue() {
       </header>
 
       <PackControls
-        goal={goal}
+        rank={rank}
         rarity={rarity}
         defaultRarity={defaultRarity}
         tier={tier}
         defaultTier={defaultTier}
         reachable={reachable}
-        sort={sort}
-        canSortByQuality={bestTier !== undefined}
+        canWeigh={canWeigh}
         kind={kind}
         onlyMissing={onlyMissing}
         series={series}
@@ -155,7 +146,7 @@ export default function PackValue() {
       />
 
       {!waiting && packs.length > 0 && ranked && (
-        <PackSummary pack={packs[0]} filters={filters} goal={goal} sort={sort} other={otherRanks.get(packs[0].id)}>
+        <PackSummary pack={packs[0]} next={packs[1]} filters={filters} rank={rank} canWeigh={canWeigh}>
           {/* the "≥1 hit within n packs" curve sits at 100% for nearly every pack with a missing ◊, so completion skips it */}
           {!completion && <PackOdds packs={packs} filters={filters} />}
         </PackSummary>
@@ -182,9 +173,8 @@ export default function PackValue() {
               pack={pack}
               position={ranked ? i + 1 : undefined}
               filters={filters}
-              goal={goal}
-              sort={sort}
-              other={otherRanks.get(pack.id)}
+              rank={rank}
+              canWeigh={canWeigh}
               range={range}
               expanded={expanded === pack.id}
               onToggle={() => setExpanded(expanded === pack.id ? undefined : pack.id)}
@@ -197,6 +187,15 @@ export default function PackValue() {
         <summary className="cursor-pointer font-medium text-neutral-300">How this works</summary>
         {!completion && <ValueDataAge className="mt-2" />}
         <dl className="mt-3 space-y-3">
+          <Faq q="What are the three rankings?">
+            {rankLabels.new}: how many cards you're missing one pack gives on average, any rarity, any tier. {rankLabels.chance}: how often one pack gives at
+            least one card you want (the chosen rarity, tier and style); an A counts the same as an SSS. {rankLabels.value}: the same cards, with better ones
+            counting for more. Each pack leads with the number it's ranked by, and lists the other two below it.
+          </Faq>
+          <Faq q="What does “Driven by” show?">
+            The cards the pack's number mostly comes from, with each one's share. It shows when a pack leads because of a few common cards you're missing rather
+            than its rare ones, and which cards you'd stop needing it for once you have them.
+          </Faq>
           {completion ? (
             <>
               <Faq q="What does “≈1.8 new cards per pack” mean?">
@@ -216,16 +215,14 @@ export default function PackValue() {
                 On average, one pack in 59 gives at least one card that counts: the chosen rarity, tier and style, and only ones you're missing unless you turn
                 that off. It uses the real pull odds of every slot, rare packs included.
               </Faq>
-              <Faq q="What does “Best hits” rank by?">
-                Most likely ranks by the chance of any card that counts, so an A counts the same as an SSS. Best hits ranks a pack higher the more of its hits
-                are top tier, so a pack that hits less often can still come first. Each pack's “Top hits” line shows why: how often one pack gives an S+ (S or
-                better) and an SS+, in packs; for rarities with nothing that high, their own two best tiers. Behind the order, each card's chance is weighed by
-                its tier (an S counts as two A, an SS as four, an SSS as eight, each tier below A as half the one above); that doubling is a rule of thumb, not
-                a market price.
+              <Faq q="What does “1 A-card's worth every 5 packs” mean?">
+                It's the number {rankLabels.value} sorts by. Each card that counts is weighed by its tier: an A counts as 1, an S as 2, an SS as 4, an SSS as 8,
+                and each tier below A as half the one above. Each card's weight times its chance to be in a pack, added up, is what one pack gives on average.
+                So a pack can come first on one SSS, or on several A cards that show up often. The doubling is a rule of thumb, not a market price. “Top hits”
+                shows how often a pack gives an S+ and an SS+.
               </Faq>
-              <Faq q="What's the bar under the odds?">
-                How the pack compares with the best pack on show, so you can see how close the ranking is: under Most likely its odds as a share of the best
-                pack's, under Best hits the same with higher tiers counting for more. Beside it is the pack's rank under the other ranking.
+              <Faq q="What's the bar under the number?">
+                The pack's number as a share of the best pack's on show, so you can see how close the ranking is. Two packs at 98% and 100% are about the same.
               </Faq>
               <Faq q="What are A+ and S+?">
                 Value tiers, as on{' '}
