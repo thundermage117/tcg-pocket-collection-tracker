@@ -1,6 +1,6 @@
-// Personal fork: which booster to open, ranked by one of three numbers (Rank by): how many cards you're missing one
-// pack gives on average (Most new cards), the chance one pack gives a card you want (Best chance), or that chance with
-// better cards counting for more (Best value). Each pack leads with the number it's ranked by.
+// Personal fork: which booster to open, ranked by one of two tabs (Rank by): how many cards you're missing one pack
+// gives on average (New cards), or the chance one pack gives a card you want (Odds). Odds has a switch, Count higher
+// tiers more, that weighs each card by its tier instead (?rank=value). Each pack leads with the number it's ranked by.
 
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useRef, useState } from 'react'
@@ -31,6 +31,7 @@ import {
   type TargetFilters,
   tierMax,
   tierOptions,
+  weighLabel,
 } from './types'
 
 export default function PackValue() {
@@ -46,7 +47,7 @@ export default function PackValue() {
   const { get, update } = useUrlFilters('packs-view', ['rank', 'goal', 'sort', 'rarity', 'tier', 'kind'])
   const wantedRank = parseRank(get)
   const completion = wantedRank === 'new'
-  // Most new cards starts on every card, the other two on ☆☆; crossing between them drops the rarity back to that
+  // New cards starts on every card, Odds on ☆☆; crossing between them drops the rarity back to that
   const defaultRarity = completion ? 'all' : '☆☆'
   const rarity = rarityOptions.find((r) => raritySlug[r] === get('rarity')) ?? defaultRarity
   // global tiers: a rarity can't be A+ or S+ when none of its cards reach them (no ◊ is above B)
@@ -59,7 +60,7 @@ export default function PackValue() {
   const tier = reachable(wantedTier) ? wantedTier : 'all'
   // styles are a ☆☆ thing (full art / trainer / rainbow)
   const kind = rarity === '☆☆' ? (kindOptions.find((x) => x === get('kind')) ?? 'all') : 'all'
-  // Best value weighs each card by its tier, so it needs a rarity that has tiers (☆☆☆ and Crown Rare don't)
+  // Count higher tiers more weighs each card by its tier, so it needs a rarity that has tiers (☆☆☆ and Crown Rare don't)
   const canWeigh = bestTier !== undefined
   const rank = wantedRank === 'value' && !canWeigh ? 'chance' : wantedRank
   // without a collection every pack gives about five new cards: nothing to rank
@@ -146,7 +147,7 @@ export default function PackValue() {
       />
 
       {!waiting && packs.length > 0 && ranked && (
-        <PackSummary pack={packs[0]} next={packs[1]} filters={filters} rank={rank} canWeigh={canWeigh}>
+        <PackSummary pack={packs[0]} next={packs[1]} filters={filters} rank={rank}>
           {/* the "≥1 hit within n packs" curve sits at 100% for nearly every pack with a missing ◊, so completion skips it */}
           {!completion && <PackOdds packs={packs} filters={filters} />}
         </PackSummary>
@@ -174,7 +175,6 @@ export default function PackValue() {
               position={ranked ? i + 1 : undefined}
               filters={filters}
               rank={rank}
-              canWeigh={canWeigh}
               range={range}
               expanded={expanded === pack.id}
               onToggle={() => setExpanded(expanded === pack.id ? undefined : pack.id)}
@@ -187,10 +187,11 @@ export default function PackValue() {
         <summary className="cursor-pointer font-medium text-neutral-300">How this works</summary>
         {!completion && <ValueDataAge className="mt-2" />}
         <dl className="mt-3 space-y-3">
-          <Faq q="What are the three rankings?">
-            {rankLabels.new}: how many cards you're missing one pack gives on average, any rarity, any tier. {rankLabels.chance}: how often one pack gives at
-            least one card you want (the chosen rarity, tier and style); an A counts the same as an SSS. {rankLabels.value}: the same cards, with better ones
-            counting for more. Each pack leads with the number it's ranked by, and lists the other two below it.
+          <Faq q="What's the difference between the two tabs?">
+            {rankLabels.new}: how many cards you're missing one pack gives on average, of the chosen rarity, any tier. It's for filling in your collection.{' '}
+            {rankLabels.chance}: how often one pack gives at least one card you want (the chosen rarity, tier and style); an A counts the same as an SSS. Turn
+            on “{weighLabel}” to rank the same cards with better ones counting for more. Each pack leads with the number it's ranked by, and lists the other
+            tab's number below it.
           </Faq>
           <Faq q="What does “Driven by” show?">
             The cards the pack's number mostly comes from, with each one's share. It shows when a pack leads because of a few common cards you're missing rather
@@ -216,10 +217,10 @@ export default function PackValue() {
                 that off. It uses the real pull odds of every slot, rare packs included.
               </Faq>
               <Faq q="What does “1 A-card's worth every 5 packs” mean?">
-                It's the number {rankLabels.value} sorts by. Each card that counts is weighed by its tier: an A counts as 1, an S as 2, an SS as 4, an SSS as 8,
-                and each tier below A as half the one above. Each card's weight times its chance to be in a pack, added up, is what one pack gives on average.
-                So a pack can come first on one SSS, or on several A cards that show up often. The doubling is a rule of thumb, not a market price. “Top hits”
-                shows how often a pack gives an S+ and an SS+.
+                It's the number packs are ranked by with “{weighLabel}” on. Each card that counts is weighed by its tier: an A counts as 1, an S as 2, an SS as
+                4, an SSS as 8, and each tier below A as half the one above. Each card's weight times its chance to be in a pack, added up, is what one pack
+                gives on average. So a pack can come first on one SSS, or on several A cards that show up often. The doubling is a rule of thumb, not a market
+                price. “Top tiers” shows how often a pack gives an S+ and an SS+.
               </Faq>
               <Faq q="What's the bar under the number?">
                 The pack's number as a share of the best pack's on show, so you can see how close the ranking is. Two packs at 98% and 100% are about the same.

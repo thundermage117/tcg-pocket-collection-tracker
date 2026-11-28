@@ -51,7 +51,7 @@ export interface Driver {
 const A_TIER = tiers.findIndex((t) => t.name === 'A')
 
 /**
- * What a card is worth next to an A for the "best hits" ranking: each tier up doubles it (S 2, SS 4, SSS 8), each tier
+ * What a card is worth next to an A when Odds counts higher tiers more: each tier up doubles it (S 2, SS 4, SSS 8), each tier
  * down halves it. Cards nobody trades (☆☆☆, Crown Rare) have no tier and add nothing.
  */
 export const tierWeight = (card: Card) => {

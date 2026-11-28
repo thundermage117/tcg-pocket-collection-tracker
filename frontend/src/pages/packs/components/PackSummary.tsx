@@ -35,11 +35,10 @@ interface Props {
   next?: PackRow // the runner-up, for "close call"
   filters: TargetFilters
   rank: Rank
-  canWeigh: boolean
   children?: ReactNode // "how many packs until…", under the pick it's about
 }
 
-export function PackSummary({ pack, next, filters, rank, canWeigh, children }: Props) {
+export function PackSummary({ pack, next, filters, rank, children }: Props) {
   const { t, i18n } = useTranslation(['common/sets', 'common/packs'])
   const { data: collection } = useMainWithAlt()
   const { setSelectedCardId } = useSelectedCard()
@@ -50,7 +49,7 @@ export function PackSummary({ pack, next, filters, rank, canWeigh, children }: P
   const quality = rank === 'value'
   const perPack = newPerPack(pack.expectedNew)
   const value = valueStat(pack.weighted)
-  const others = otherStats(pack, rank, canWeigh, collection !== undefined)
+  const others = otherStats(pack, rank, collection !== undefined)
   const top = scoreOf(pack, rank)
   const gap = next && top > 0 ? 1 - scoreOf(next, rank) / top : undefined
 
@@ -66,8 +65,8 @@ export function PackSummary({ pack, next, filters, rank, canWeigh, children }: P
             {completion
               ? `Best pack to complete ${filters.rarity === 'all' ? 'your collection' : `your ${showRarity(filters.rarity)}`}`
               : quality
-                ? 'Best value'
-                : 'Best chance'}
+                ? 'Best odds by tier'
+                : 'Best odds'}
           </p>
           <div className="flex items-center gap-3">
             <SetLogo expansionId={pack.expansionId} className="hidden h-10 max-w-[90px] sm:block" />
@@ -113,7 +112,7 @@ export function PackSummary({ pack, next, filters, rank, canWeigh, children }: P
           )}
           {quality && pack.perPack > 0 && pack.topOdds.length > 0 && (
             <p className="mt-1 text-sm text-neutral-200 tabular-nums">
-              <span className="text-neutral-400">Top hits:</span> {topHits(pack)}
+              <span className="text-neutral-400">Top tiers:</span> {topHits(pack)}
             </p>
           )}
           {!completion && (

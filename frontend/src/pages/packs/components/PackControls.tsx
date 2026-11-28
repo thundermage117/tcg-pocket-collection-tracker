@@ -11,13 +11,14 @@ import { Switch } from '@/components/ui/switch'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { PackRarity } from '@/lib/packValue'
 import { tiers } from '@/lib/rankings'
+import { cn } from '@/lib/utils'
 import {
   type KindOption,
   kindOptions,
   type Rank,
   rankDescriptions,
   rankLabels,
-  rankOptions,
+  rankTabs,
   rarityOptions,
   raritySlug,
   scaleName,
@@ -27,6 +28,7 @@ import {
   tierLabel,
   tierMax,
   tierOptions,
+  weighLabel,
 } from '../types'
 
 interface PackControlsProps {
@@ -36,7 +38,7 @@ interface PackControlsProps {
   tier: TierOption
   defaultTier: TierOption
   reachable: (key: TierOption) => boolean
-  canWeigh: boolean // the rarity has tiers to weigh, so Best value can rank it
+  canWeigh: boolean // the rarity has tiers to weigh, so the Count higher tiers more switch can work
   kind: KindOption
   onlyMissing: boolean
   series: string
@@ -82,8 +84,9 @@ export function PackControls(props: PackControlsProps) {
       <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
         <TabsFilter
           label="Rank by"
-          options={rankOptions}
-          value={rank}
+          options={rankTabs}
+          // Odds by tier is the Odds tab with its switch on
+          value={rank === 'value' ? 'chance' : rank}
           show={(x) => rankLabels[x]}
           onChange={(x) =>
             update({
@@ -91,7 +94,7 @@ export function PackControls(props: PackControlsProps) {
               // the params ?rank= replaced, so a saved old view can't come back
               goal: undefined,
               sort: undefined,
-              // Most new cards and the other two start on different rarities
+              // New cards and Odds start on different rarities
               ...((x === 'new') !== (rank === 'new') && { rarity: undefined, owned: undefined }),
             })
           }
@@ -114,11 +117,26 @@ export function PackControls(props: PackControlsProps) {
         </div>
       </div>
       {/* under the whole row, not inside Rank by, so the row's controls stay aligned on their tabs */}
-      <p className="-mt-2 px-0.5 text-xs text-neutral-400">
-        {rankDescriptions[rank]}
-        {/* ☆☆☆ and Crown Rare can't be traded, so they have no tiers to weigh */}
-        {!canWeigh && rank !== 'new' && ` · Best value needs tiers, which ${showRarity(rarity)} has none of`}
-      </p>
+      <div className="-mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 px-0.5">
+        <p className="text-xs text-neutral-400">{rankDescriptions[rank]}</p>
+        {/* the weighted ranking is a variant of Odds, not a goal of its own, so it's a switch on Odds rather than a third tab */}
+        {rank !== 'new' && (
+          <label
+            htmlFor="packs-weigh"
+            className={cn('flex items-center gap-2 text-sm text-neutral-300', canWeigh ? 'cursor-pointer' : 'cursor-not-allowed opacity-50')}
+            // ☆☆☆ and Crown Rare can't be traded, so they have no tiers to weigh
+            title={canWeigh ? rankDescriptions.value : `${showRarity(rarity)} cards have no tiers to weigh`}
+          >
+            <Switch
+              id="packs-weigh"
+              checked={rank === 'value'}
+              disabled={!canWeigh}
+              onCheckedChange={(on) => update({ rank: on ? 'value' : undefined, goal: undefined, sort: undefined })}
+            />
+            {weighLabel}
+          </label>
+        )}
+      </div>
 
       {chips.length > 0 && (
         <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] sm:hidden">
@@ -173,7 +191,7 @@ function MoreFilters({
   idPrefix,
   compact = false,
 }: PackControlsProps & { idPrefix: string; compact?: boolean }) {
-  // Most new cards counts every missing card, so the which-cards filters are for the other two
+  // New cards counts every missing card, so the which-cards filters are for Odds
   const value = rank !== 'new'
   return (
     <>
