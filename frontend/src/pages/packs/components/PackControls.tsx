@@ -80,29 +80,22 @@ export function PackControls(props: PackControlsProps) {
   return (
     <div className="mb-5 space-y-3">
       <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
-        <div className="flex flex-col gap-1">
-          <TabsFilter
-            label="Rank by"
-            options={rankOptions}
-            value={rank}
-            show={(x) => rankLabels[x]}
-            onChange={(x) =>
-              update({
-                rank: x === 'chance' ? undefined : x,
-                // the params ?rank= replaced, so a saved old view can't come back
-                goal: undefined,
-                sort: undefined,
-                // Most new cards and the other two start on different rarities
-                ...((x === 'new') !== (rank === 'new') && { rarity: undefined, owned: undefined }),
-              })
-            }
-          />
-          <p className="px-0.5 text-xs text-neutral-400">
-            {rankDescriptions[rank]}
-            {/* ☆☆☆ and Crown Rare can't be traded, so they have no tiers to weigh */}
-            {!canWeigh && rank !== 'new' && ` · Best value needs tiers, which ${showRarity(rarity)} has none of`}
-          </p>
-        </div>
+        <TabsFilter
+          label="Rank by"
+          options={rankOptions}
+          value={rank}
+          show={(x) => rankLabels[x]}
+          onChange={(x) =>
+            update({
+              rank: x === 'chance' ? undefined : x,
+              // the params ?rank= replaced, so a saved old view can't come back
+              goal: undefined,
+              sort: undefined,
+              // Most new cards and the other two start on different rarities
+              ...((x === 'new') !== (rank === 'new') && { rarity: undefined, owned: undefined }),
+            })
+          }
+        />
         <Button variant="outline" className="ml-auto h-[38px] border-neutral-700 sm:hidden" onClick={() => setSheetOpen(true)}>
           <SlidersHorizontal />
           Filters
@@ -120,6 +113,12 @@ export function PackControls(props: PackControlsProps) {
           />
         </div>
       </div>
+      {/* under the whole row, not inside Rank by, so the row's controls stay aligned on their tabs */}
+      <p className="-mt-2 px-0.5 text-xs text-neutral-400">
+        {rankDescriptions[rank]}
+        {/* ☆☆☆ and Crown Rare can't be traded, so they have no tiers to weigh */}
+        {!canWeigh && rank !== 'new' && ` · Best value needs tiers, which ${showRarity(rarity)} has none of`}
+      </p>
 
       {chips.length > 0 && (
         <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] sm:hidden">
