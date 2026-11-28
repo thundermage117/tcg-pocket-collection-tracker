@@ -48,7 +48,7 @@ export function PackSummary({ pack, next, filters, rank, children }: Props) {
   const quality = rank === 'value'
   const perPack = newPerPack(pack.expectedNew)
   const value = valueStat(pack.weighted)
-  const others = otherStats(pack, rank)
+  const others = otherStats(pack, rank, filters, collection !== undefined)
   const top = scoreOf(pack, rank)
   const gap = next && top > 0 ? 1 - scoreOf(next, rank) / top : undefined
 
@@ -64,8 +64,8 @@ export function PackSummary({ pack, next, filters, rank, children }: Props) {
             {completion
               ? `Best pack to complete ${filters.rarity === 'all' ? 'your collection' : `your ${showRarity(filters.rarity)}`}`
               : quality
-                ? 'Best odds by tier'
-                : 'Best odds'}
+                ? 'Best pack to chase, by tier'
+                : 'Best pack to chase'}
           </p>
           <div className="flex items-center gap-3">
             <SetLogo expansionId={pack.expansionId} className="hidden h-10 max-w-[90px] sm:block" />

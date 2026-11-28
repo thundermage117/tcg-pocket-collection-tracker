@@ -53,7 +53,7 @@ export function PackCard({ pack, position, filters, rank, range, expanded, onTog
   // the headline is the number the packs are sorted by
   const headline = completion ? completionStat(pack, filters.rarity) : quality ? valueStat(pack.weighted) : packStat(pack, filters)
   const score = scoreOf(pack, rank)
-  const others = otherStats(pack, rank)
+  const others = otherStats(pack, rank, filters, collection !== undefined)
   const share = range.max > 0 ? Math.round((100 * score) / range.max) : 0
   const toggleLabel = expanded
     ? 'Show less'
@@ -154,8 +154,9 @@ export function PackCard({ pack, position, filters, rank, range, expanded, onTog
             <span className="shrink-0 text-xs text-neutral-400 tabular-nums">{share === 100 ? 'best' : `${share}% of best`}</span>
           </div>
         )}
-        {/* the details sit behind Show more, so a closed card is its number, its bar and its tiers */}
-        {others.length > 0 && <OtherStats parts={others} className={cn('text-neutral-500', !expanded && 'hidden')} />}
+        {/* how the other tab sees this pack, so the two numbers can be read side by side */}
+        {others.length > 0 && <OtherStats parts={others} className="text-neutral-500" />}
+        {/* the details sit behind Show more, so a closed card is its numbers, its bar and its tiers */}
         {/* two fit on one line at card width; the banner names three */}
         <Drivers pack={pack} rank={rank} count={2} className={cn(!expanded && 'hidden')} />
         {countLine && <p className={cn('text-xs text-neutral-500', !expanded && 'hidden')}>{countLine}</p>}

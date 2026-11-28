@@ -13,6 +13,7 @@ import type { PackRarity } from '@/lib/packValue'
 import { tiers } from '@/lib/rankings'
 import { cn } from '@/lib/utils'
 import {
+  chaseTiers,
   type KindOption,
   kindOptions,
   type Rank,
@@ -27,7 +28,6 @@ import {
   type TierOption,
   tierLabel,
   tierMax,
-  tierOptions,
   weighLabel,
 } from '../types'
 
@@ -52,7 +52,7 @@ interface PackControlsProps {
 const tierRange = { hot: 'SSS–S', top: 'SSS–A' }
 
 /** The secondary filters that are off their default, each with the URL change that resets it. */
-function activeFilters({ rank, rarity, tier, defaultTier, kind, onlyMissing, series, hideComplete, hasCollection }: PackControlsProps) {
+function activeFilters({ rank, tier, defaultTier, kind, onlyMissing, series, hideComplete, hasCollection }: PackControlsProps) {
   const chips: { key: string; label: string; reset: Record<string, undefined> }[] = []
   if (rank !== 'new') {
     if (rank === 'value') {
@@ -62,7 +62,7 @@ function activeFilters({ rank, rarity, tier, defaultTier, kind, onlyMissing, ser
       chips.push({ key: 'owned', label: 'Owned cards count too', reset: { owned: undefined } })
     }
     if (tier !== defaultTier) {
-      chips.push({ key: 'tier', label: tier === 'all' ? tierLabel('all', rarity) : `${tier === 'hot' ? 'S+' : 'A+'} only`, reset: { tier: undefined } })
+      chips.push({ key: 'tier', label: `${tier === 'hot' ? 'S+' : 'A+'} only`, reset: { tier: undefined } })
     }
     if (kind !== 'all') {
       chips.push({ key: 'kind', label: showKind(kind), reset: { kind: undefined } })
@@ -88,7 +88,7 @@ export function PackControls(props: PackControlsProps) {
         <TabsFilter
           label="Rank by"
           options={rankTabs}
-          // Odds by tier is the Odds tab with its switch on
+          // Chase by tier is the Chase tab with its switch on
           value={rank === 'value' ? 'chance' : rank}
           show={(x) => rankLabels[x]}
           onChange={(x) =>
@@ -97,7 +97,7 @@ export function PackControls(props: PackControlsProps) {
               // the params ?rank= replaced, so a saved old view can't come back
               goal: undefined,
               sort: undefined,
-              // the rarity carries over (both tabs start on All); "only missing" is Odds' own setting
+              // the rarity carries over (both tabs start on All); "only missing" is Chase's own setting
               ...((x === 'new') !== (rank === 'new') && { owned: undefined }),
             })
           }
@@ -176,7 +176,7 @@ function MoreFilters({
   idPrefix,
   compact = false,
 }: PackControlsProps & { idPrefix: string; compact?: boolean }) {
-  // New cards counts every missing card, so the which-cards filters are for Odds
+  // Complete counts every missing card, so the which-cards filters are for Chase
   const value = rank !== 'new'
   return (
     <>
@@ -185,39 +185,46 @@ function MoreFilters({
           <span className="px-0.5 text-[11px] font-medium uppercase tracking-wider text-neutral-400">Which cards count</span>
           <ToggleGroup
             type="single"
-            value={tier}
+            // a rarity with no tier to pick (◊, ☆☆☆, Crown) shows both greyed out, none pressed
+            value={tier === 'all' ? '' : tier}
             onValueChange={(v) => v && update({ tier: v === defaultTier ? undefined : v })}
             className="rounded-md border-1 border-neutral-700 bg-neutral-800"
+            title={tier === 'all' ? `No ${showRarity(rarity)} reaches A, so every one counts` : undefined}
           >
-            {tierOptions.map((key) => (
+            {chaseTiers.map((key) => (
               <ToggleGroupItem
                 key={key}
                 value={key}
                 disabled={!reachable(key)}
-                title={
-                  reachable(key) ? tierLabel(key, rarity) : `No ${showRarity(rarity)} is in ${tierRange[key as 'hot' | 'top']} (${scaleName(rarity)} tiers)`
-                }
+                title={reachable(key) ? tierLabel(key, rarity) : `No ${showRarity(rarity)} is in ${tierRange[key]} (${scaleName(rarity)} tiers)`}
                 className="gap-1.5 px-3"
               >
-                {key === 'all' ? (
-                  'Any'
+                {compact ? (
+                  <span className="text-[10px] text-neutral-400">{tierRange[key]}</span>
                 ) : (
-                  <>
-                    {compact ? (
-                      <span className="text-[10px] text-neutral-400">{tierRange[key]}</span>
-                    ) : (
-                      <span className="flex gap-0.5">
-                        {tiers.slice(0, tierMax[key] + 1).map((t) => (
-                          <TierChip key={t.name} tier={t} />
-                        ))}
-                      </span>
-                    )}
-                    {key === 'hot' ? 'S+' : 'A+'}
-                  </>
+                  <span className="flex gap-0.5">
+                    {tiers.slice(0, tierMax[key] + 1).map((t) => (
+                      <TierChip key={t.name} tier={t} />
+                    ))}
+                  </span>
                 )}
+                {key === 'hot' ? 'S+' : 'A+'}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
+          {/* every card of the rarity counts then, which ranks the packs the way Complete does, only less clearly */}
+          {tier === 'all' && (
+            <span className="px-0.5 text-xs text-neutral-400">
+              No {showRarity(rarity)} reaches A.{' '}
+              <button
+                type="button"
+                onClick={() => update({ rank: 'new', owned: undefined, goal: undefined, sort: undefined })}
+                className="cursor-pointer underline underline-offset-2 hover:text-neutral-200"
+              >
+                Use Complete
+              </button>
+            </span>
+          )}
         </div>
       )}
       {value && rarity === '☆☆' && (
@@ -225,7 +232,7 @@ function MoreFilters({
       )}
       <TabsFilter label="Series" options={seriesOptions} value={series} onChange={(x) => update({ series: x === 'All' ? undefined : x })} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 sm:pb-2">
-        {/* the weighted ranking is a variant of Odds, not a goal of its own, so it's a switch rather than a third tab */}
+        {/* the weighted ranking is a variant of Chase, not a goal of its own, so it's a switch rather than a third tab */}
         {value && (
           <label
             htmlFor={`${idPrefix}-weigh`}

@@ -143,8 +143,8 @@ export function TodayPanel({ best, twoStar, filtered, className }: Props) {
     twoStar && twoStar.perPack > 0 && (
       <Action
         key="2s"
-        // explicit rarity, tier and style: a bare /packs reopens whatever was last picked there, which may not be the pick named here
-        to="/packs?rarity=2s&tier=all&kind=all"
+        // any missing ☆☆ is Complete on ☆☆ (Chase only does A+ / S+); explicit, since a bare /packs reopens whatever was last picked there
+        to="/packs?rank=new&rarity=2s"
         icon={Package}
         what={
           <>

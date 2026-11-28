@@ -1,6 +1,6 @@
 // Personal fork: which booster to open, ranked by one of two tabs (Rank by): how many cards you're missing one pack
-// gives on average (New cards), or the chance one pack gives a card you want (Odds). Odds has a switch, Count higher
-// tiers more, that weighs each card by its tier instead (?rank=value). Each pack leads with the number it's ranked by.
+// gives on average (Complete), or the chance one pack gives an A+ or S+ card you want (Chase). Chase has a switch,
+// Weighted tiers, that weighs each card by its tier instead (?rank=value). Each pack leads with the number it's ranked by.
 
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useRef, useState } from 'react'
@@ -18,6 +18,7 @@ import { PackControls } from './components/PackControls'
 import { PackOdds } from './components/PackOdds'
 import { PackSummary } from './components/PackSummary'
 import {
+  chaseTiers,
   describeTarget,
   kindOptions,
   type PackRow,
@@ -29,8 +30,8 @@ import {
   scoreOf,
   showRarity,
   type TargetFilters,
+  type TierOption,
   tierMax,
-  tierOptions,
   weighLabel,
 } from './types'
 
@@ -47,20 +48,21 @@ export default function PackValue() {
   const { get, update } = useUrlFilters('packs-view', ['rank', 'goal', 'sort', 'rarity', 'tier', 'kind'])
   const wantedRank = parseRank(get)
   const completion = wantedRank === 'new'
-  // both tabs start on every rarity; Odds then starts on A+ (defaultTier), so commons don't swamp it
+  // both tabs start on every rarity
   const defaultRarity = 'all'
   const rarity = rarityOptions.find((r) => raritySlug[r] === get('rarity')) ?? defaultRarity
   // global tiers: a rarity can't be A+ or S+ when none of its cards reach them (no ◊ is above B)
   const bestTier = bestTierOf(rarity)
-  const reachable = (key: (typeof tierOptions)[number]) => key === 'all' || (bestTier !== undefined && bestTier <= tierMax[key])
-  // every pack of a set gives a rarity at the same rate, so "any" only ranks anything once owned cards drop out; across
-  // every rarity it hardly ranks even then (a pack nearly always has some common you're missing), so All starts on A+
-  const defaultTier = rarity === 'all' || (!hasCollection && reachable('top')) ? 'top' : 'all'
-  const wantedTier = tierOptions.find((x) => x === get('tier')) ?? defaultTier
-  const tier = reachable(wantedTier) ? wantedTier : 'all'
+  const reachable = (key: TierOption) => key === 'all' || (bestTier !== undefined && bestTier <= tierMax[key])
+  // Chase is A+ or S+: the odds of any missing card of a rarity rank the packs the same as Complete (for a rare rarity
+  // the odds and the count are the same number; for a common one every pack sits near 100%). A rarity with no card at
+  // A or above (◊, ☆☆☆, Crown) has nothing to pick, so every card of it counts.
+  const defaultTier = reachable('top') ? 'top' : 'all'
+  const wantedTier = chaseTiers.find((x) => x === get('tier')) ?? defaultTier
+  const tier = reachable(wantedTier) ? wantedTier : defaultTier
   // styles are a ☆☆ thing (full art / trainer / rainbow)
   const kind = rarity === '☆☆' ? (kindOptions.find((x) => x === get('kind')) ?? 'all') : 'all'
-  // Count higher tiers more weighs each card by its tier, so it needs a rarity that has tiers (☆☆☆ and Crown Rare don't)
+  // Weighted tiers weighs each card by its tier, so it needs a rarity that has tiers (☆☆☆ and Crown Rare don't)
   const canWeigh = bestTier !== undefined
   const rank = wantedRank === 'value' && !canWeigh ? 'chance' : wantedRank
   // without a collection every pack gives about five new cards: nothing to rank
@@ -187,10 +189,10 @@ export default function PackValue() {
         <summary className="cursor-pointer font-medium text-neutral-300">How this works</summary>
         {!completion && <ValueDataAge className="mt-2" />}
         <dl className="mt-3 space-y-3">
-          <Faq q="What's the difference between the two tabs?">
-            {rankLabels.new}: how many cards you're missing one pack gives on average, of the chosen rarity, any tier. It's for filling in your collection.{' '}
-            {rankLabels.chance}: how often one pack gives at least one card you want (the chosen rarity, tier and style); an A counts the same as an SSS. Turn
-            on “{weighLabel}” to rank the same cards with better ones counting for more. Each pack leads with the number it's ranked by.
+          <Faq q="What's the difference between Complete and Chase?">
+            {rankLabels.new} counts how many cards you're missing one pack gives, any tier: it's for filling in your collection. {rankLabels.chance} is your
+            odds of at least one good card (A+ or S+, and a style for ☆☆); an A counts the same as an SSS unless you turn on “{weighLabel}”. Each pack leads
+            with the number it's ranked by, and the small line under it is how the other tab sees the same pack.
           </Faq>
           <Faq q="What does “Driven by” show?">
             The cards the pack's number mostly comes from, with each one's share. It shows when a pack leads because of a few common cards you're missing rather
@@ -214,6 +216,11 @@ export default function PackValue() {
               <Faq q="What does “1 in 59 packs” mean?">
                 On average, one pack in 59 gives at least one card that counts: the chosen rarity, tier and style, and only ones you're missing unless you turn
                 that off. It uses the real pull odds of every slot, rare packs included.
+              </Faq>
+              <Faq q="Why is there no “Any” tier?">
+                Your odds of any missing card of a rarity rank the packs the same as {rankLabels.new} does. For a rare rarity, “1 in 9 packs” and “0.11 per
+                pack” are the same number; for a common one, nearly every pack sits near 100%. Use {rankLabels.new} for that. Rarities with no card at A or
+                above (◊, ☆☆☆, Crown) have nothing to pick, so every card of them counts.
               </Faq>
               <Faq q="What does “1 A-card's worth every 5 packs” mean?">
                 It's the number packs are ranked by with “{weighLabel}” on. Each card that counts is weighed by its tier: an A counts as 1, an S as 2, an SS as

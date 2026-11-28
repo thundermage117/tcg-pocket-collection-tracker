@@ -18,22 +18,23 @@ export interface Range {
 export const rarityOptions: PackRarity[] = ['all', '◊', '◊◊', '◊◊◊', '◊◊◊◊', '☆', '☆☆', '☆☆☆', '✵', '✵✵', 'Crown Rare']
 
 /**
- * What the packs are ranked by, and the number each pack leads with: the most cards you're missing per pack, the
- * chance of at least one card you want, or that chance with better cards counting for more. Only the first two are
- * tabs; the third is Odds with the "Count higher tiers more" switch on (?rank=value).
+ * What the packs are ranked by, and the number each pack leads with: the most cards you're missing per pack (Complete),
+ * the chance of at least one A+ or S+ card you want (Chase), or that chance with better cards counting for more. Only
+ * the first two are tabs; the third is Chase with the Weighted tiers switch on (?rank=value). The URL keeps the old
+ * names (new, chance, value) so saved links still work.
  */
 export const rankOptions = ['new', 'chance', 'value'] as const
 export type Rank = (typeof rankOptions)[number]
 export const rankTabs = ['new', 'chance'] as const
-export const rankLabels: Record<Rank, string> = { new: 'New cards', chance: 'Odds', value: 'Odds by tier' }
+export const rankLabels: Record<Rank, string> = { new: 'Complete', chance: 'Chase', value: 'Chase by tier' }
 export const weighLabel = 'Weighted tiers'
 export const rankDescriptions: Record<Rank, string> = {
-  new: "The most cards you're missing per pack, on average",
-  chance: 'The best odds of at least one card that matches your filters',
+  new: "Fill in your collection: the most cards you're missing per pack, on average",
+  chance: 'Hunt the good cards: the best odds of at least one A+ or S+ card',
   value: 'Same odds, but an S counts as 2 A’s, an SS as 4, an SSS as 8',
 }
 
-/** ?rank=, or what the links from before it meant: ?goal=complete was New cards, ?sort=quality was Odds weighed by tier. */
+/** ?rank=, or what the links from before it meant: ?goal=complete was Complete, ?sort=quality was Chase weighed by tier. */
 export function parseRank(get: (key: string) => string | undefined): Rank {
   const rank = rankOptions.find((x) => x === get('rank'))
   if (rank) {
@@ -67,9 +68,12 @@ export const rarityCount = (n: number, r: PackRarity) => (r === 'all' ? `${n} ca
 /** Which tier scale a rarity is judged by: ☆☆ by community vote Elo, every other rarity by trade demand. */
 export const scaleName = (r: PackRarity) => (r === '☆☆' ? 'vote' : r === 'all' ? 'vote (☆☆) or Most wanted' : 'Most wanted')
 
-// Same names as the overview's Value filter; the tiers are the vote tiers for ☆☆ and Most wanted for the rest
+// Same names as the overview's Value filter; the tiers are the vote tiers for ☆☆ and Most wanted for the rest.
+// 'all' is what Complete counts, and Chase's fallback for a rarity with no card at A or above (◊, ☆☆☆, Crown); it isn't
+// a Chase choice, since the odds of any missing card of a rarity rank the packs the same as Complete does.
 export const tierOptions = ['all', 'top', 'hot'] as const
 export type TierOption = (typeof tierOptions)[number]
+export const chaseTiers = ['top', 'hot'] as const
 
 export const tierLabel = (key: TierOption, r: PackRarity) =>
   key === 'all' ? `Any ${r === 'all' ? 'card' : showRarity(r)}` : `${key === 'hot' ? 'S+ (SSS–S)' : 'A+ (SSS–A)'} by ${scaleName(r)} tier`
@@ -185,9 +189,26 @@ export const valueScaleTitle = 'An A-tier card counts as 1, an S as 2, an SS as 
 /** A pack's score under a ranking: what the page sorts by and the bars compare. */
 export const scoreOf = (pack: PackRow, rank: Rank) => (rank === 'new' ? pack.expectedNew : rank === 'value' ? pack.weighted : pack.perPack)
 
-/** With Weighted tiers on, the plain odds under its headline, so "1 A-card's worth every 24 packs" has a familiar number beside it. */
-export function otherStats(pack: PackRow, rank: Rank) {
-  return rank === 'value' && pack.perPack > 0 ? [`${rankLabels.chance} ${packOdds(pack.perPack)}`] : []
+/**
+ * The small line under a pack's headline, so each tab shows how the other one sees the pack: Complete adds the odds of
+ * at least one new card (where that isn't nearly every pack), Chase adds how many missing cards of the rarity a pack
+ * gives whatever their tier, and Weighted tiers adds the plain odds beside "1 A-card's worth every 24 packs".
+ */
+export function otherStats(pack: PackRow, rank: Rank, { rarity, tier }: TargetFilters, hasCollection: boolean) {
+  if (rank === 'new') {
+    return pack.missing > 0 && pack.perPack > 0 && pack.perPack < 0.95 ? [`${packOdds(pack.perPack)} ${gives(pack.perPack)} at least one`] : []
+  }
+  const parts = rank === 'value' && pack.perPack > 0 ? [`Odds ${packOdds(pack.perPack)}`] : []
+  if (hasCollection && pack.expectedNew > 0) {
+    const any = tier === 'all' ? '' : ', any tier'
+    const x = pack.expectedNew
+    parts.push(
+      x >= 1
+        ? `≈${x.toFixed(1)} missing ${rarity === 'all' ? 'cards' : rarity} per pack${any}`
+        : `1 missing ${rarityNoun(rarity)} every ${Math.round(1 / x)} packs${any}`,
+    )
+  }
+  return parts
 }
 
 /** The cards a pack's score comes from, under a ranking that has one (Odds' headline already says what counts). */
