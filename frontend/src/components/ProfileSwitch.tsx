@@ -6,8 +6,11 @@ import { isProfileRoute, type Profile, setActiveProfile, useSelectedProfile } fr
 
 const labels: Record<Profile, string> = { main: 'Main', alt: 'Alt' }
 
-export function ProfileSwitch({ className }: { className?: string }) {
-  const active = useSelectedProfile()
+/** The header's switch by default; pass `value` and `onChange` for a page that picks its own profile without touching it (Luck). */
+export function ProfileSwitch({ className, value, onChange }: { className?: string; value?: Profile; onChange?: (profile: Profile) => void }) {
+  const selected = useSelectedProfile()
+  const active = value ?? selected
+  const pick = onChange ?? setActiveProfile
 
   return (
     <fieldset aria-label="Collection" className={cn('flex shrink-0 rounded-full border border-neutral-700 p-0.5 text-xs font-medium', className)}>
@@ -16,7 +19,7 @@ export function ProfileSwitch({ className }: { className?: string }) {
           key={profile}
           type="button"
           aria-pressed={active === profile}
-          onClick={() => setActiveProfile(profile)}
+          onClick={() => pick(profile)}
           className={cn(
             'cursor-pointer rounded-full px-3 py-1 transition-colors',
             active !== profile && 'text-neutral-400 hover:text-neutral-200',

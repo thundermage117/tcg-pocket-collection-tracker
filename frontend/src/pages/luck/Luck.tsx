@@ -1,9 +1,10 @@
 // Personal fork: the luck report (lib/luck.ts). Up top, luck in packs: where the pulled cards put you against the
 // packs the cards say were opened, checked against the cards nobody can trade you, with traded-for rarities named and
 // set aside. Then each rarity, rarest first, and the expansions with something to say.
-import { Fragment, useMemo } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SetLogo } from '@/components/CardThumb'
+import { ProfileSwitch } from '@/components/ProfileSwitch'
 import { Skeleton } from '@/components/Skeleton'
 import { formatRarity } from '@/components/utils'
 import {
@@ -20,6 +21,7 @@ import {
   typicalCount,
 } from '@/lib/luck'
 import { useSelectedCard } from '@/services/collection/useCollection'
+import type { Profile } from '@/services/profile/useProfile'
 import { useProfileCollection } from '@/services/profile/useProfileCollection'
 import type { Rarity } from '@/types'
 
@@ -124,7 +126,7 @@ function Headline({ luck }: { luck: LuckReport }) {
               {r.rarity} ({r.owned} where packs give about {typicalCount(r.expected)})
             </Fragment>
           ))}{' '}
-          run ahead of them, as alt gifts, trades and pack points fill those in.
+          run ahead of them, as gifts, trades and pack points fill those in.
         </p>
       )}
       {floors.length > 0 && pulls && (
@@ -238,7 +240,9 @@ function Row({ row }: { row: ExpansionLuck }) {
 }
 
 function Luck() {
-  const { data: collection, isLoading } = useProfileCollection('main')
+  // its own pick, not the header's switch: reading the alt's luck shouldn't leave Collection editing the alt
+  const [profile, setProfile] = useState<Profile>('main')
+  const { data: collection, isLoading } = useProfileCollection(profile)
   const { setIsLoginDialogOpen } = useSelectedCard()
   const luck = useMemo(() => (collection ? getLuck(collection) : undefined), [collection])
   // the newest expansion always shows (it's the one being opened); the rest only when they have something to say
@@ -248,8 +252,9 @@ function Luck() {
 
   return (
     <main className="mx-auto max-w-4xl px-4 pb-12">
-      <header className="mb-6">
+      <header className="mb-6 flex items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold sm:text-3xl">Luck</h1>
+        <ProfileSwitch value={profile} onChange={setProfile} />
       </header>
 
       {isLoading ? (
@@ -323,8 +328,10 @@ function Luck() {
                 and only its gap is shown, since trades and luck add up to one count. The other tradable rarities count as pulls.
               </p>
               <p>
-                Gifts from the alt add ◊–◊◊◊◊, which raises the packs estimate and makes luck read a little worse. Wonder Picks and pack points add rares, which
-                makes it read better. Deluxe and special packs are left out.
+                {profile === 'main'
+                  ? 'Gifts from the alt add ◊–◊◊◊◊, which raises the packs estimate and makes luck read a little worse.'
+                  : "Cards the alt gave or traded away still count: once a card is in the dex, it's seen as pulled."}{' '}
+                Wonder Picks and pack points add rares, which makes it read better. Deluxe and special packs are left out.
               </p>
             </div>
           </details>
