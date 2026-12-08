@@ -8,32 +8,19 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, type TooltipContentProps, XAxis, YAxis } from 'recharts'
 import type { NameType, ValueType } from 'recharts/types/component/DefaultTooltipContent'
-import { type ChartConfig, ChartContainer, ChartTooltip } from '@/components/ui/chart'
+import { ChartContainer, ChartTooltip } from '@/components/ui/chart'
+import { daysFor as days } from '@/lib/packSim'
 import { PACK_POINTS_PER_PACK, packPointCost } from '@/lib/tradeFairness'
 import { cn } from '@/lib/utils'
 import { describeTarget, type PackRow, type TargetFilters } from '../types'
+import { chartConfig, niceCeil, pct } from './chartParts'
 
-const FREE_PACKS_PER_DAY = 2 // two pack hourglass refills a day
 const STEPS = 120
 const TOOLTIP_ROWS = 5
-
-const chartConfig = {
-  best: { label: 'Best pick', theme: { light: '#2a78d6', dark: '#3987e5' } },
-  rest: { label: 'Other packs', theme: { light: '#a3a3a3', dark: '#737373' } },
-} satisfies ChartConfig
 
 const chanceWithin = (p: number, n: number) => 1 - (1 - p) ** n
 // Packs needed for a `target` chance of at least one hit
 const packsFor = (p: number, target: number) => Math.ceil(Math.log(1 - target) / Math.log(1 - p))
-const pct = (x: number) => `${x >= 0.995 && x < 1 ? '>99' : Math.round(100 * x)}%`
-const days = (n: number) => Math.max(1, Math.round(n / FREE_PACKS_PER_DAY))
-
-// Rounds the x-axis end up to 1, 2, 2.5 or 5 × 10^k, so the ticks land on round pack counts
-function niceCeil(x: number) {
-  const magnitude = 10 ** Math.floor(Math.log10(x))
-  return ([1, 2, 2.5, 5, 10].find((m) => m * magnitude >= x) ?? 10) * magnitude
-}
-
 type Row = { n: number } & Record<string, number>
 
 export function PackOdds({ packs, filters }: { packs: PackRow[]; filters: TargetFilters }) {
