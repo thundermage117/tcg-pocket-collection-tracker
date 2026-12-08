@@ -9,11 +9,13 @@ import { Skeleton, SkeletonGrid } from '@/components/Skeleton'
 import { ValueDataAge } from '@/components/ValueDataAge'
 import { useUrlFilters } from '@/hooks/useUrlFilters'
 import { bestTierOf, getBoosterValues } from '@/lib/packValue'
+import { cn } from '@/lib/utils'
 import { PROVISIONAL_VOTES } from '@/lib/ValueDB'
 import { useAccount } from '@/services/account/useAccount'
 import { userQuery } from '@/services/auth/useAuth'
 import { useMainWithAlt } from '@/services/profile/useProfileCollection'
 import { PackCard } from './components/PackCard'
+import { PackCompare } from './components/PackCompare'
 import { PackControls } from './components/PackControls'
 import { PackFinishChart } from './components/PackFinishChart'
 import { PackOdds } from './components/PackOdds'
@@ -73,6 +75,10 @@ export default function PackValue() {
   const onlyMissing = hasCollection && (completion || get('owned') !== '1')
   const waiting = collectionPending && onlyMissing
   const [expanded, setExpanded] = useState<string | undefined>()
+  // ?vs=B1-Mewtwo,B1-Pikachu: up to two packs head to head; a third pick drops the oldest
+  const vs = (get('vs') ?? '').split(',').filter(Boolean).slice(0, 2)
+  const setVs = (next: string[]) => update({ vs: next.length ? next.join(',') : undefined })
+  const toggleVs = (id: string) => setVs(vs.includes(id) ? vs.filter((x) => x !== id) : [...vs, id].slice(-2))
   const howItWorks = useRef<HTMLDetailsElement>(null)
   const openHowItWorks = () => {
     if (howItWorks.current) {
@@ -112,7 +118,7 @@ export default function PackValue() {
   // against the best pack on show; scores start at zero so "twice as likely" looks twice as long
   const range: Range = { min: 0, max: Math.max(0, ...packs.map(score)) }
   return (
-    <main className="mx-auto max-w-6xl px-4 pb-12">
+    <main className={cn('mx-auto max-w-6xl px-4', vs.length > 0 ? 'pb-36' : 'pb-12')}>
       <header className="mb-5">
         <h1 className="text-2xl font-semibold sm:text-3xl">Best packs</h1>
         {/* the question the page answers, in the words of the current filters; the details live in "How this works" */}
@@ -188,6 +194,8 @@ export default function PackValue() {
               range={range}
               expanded={expanded === pack.id}
               onToggle={() => setExpanded(expanded === pack.id ? undefined : pack.id)}
+              comparing={vs.includes(pack.id)}
+              onCompare={() => toggleVs(pack.id)}
             />
           ))}
         </div>
@@ -269,6 +277,7 @@ export default function PackValue() {
           )}
         </dl>
       </details>
+      <PackCompare ids={vs} onRemove={(id) => setVs(vs.filter((x) => x !== id))} onClear={() => setVs([])} />
     </main>
   )
 }

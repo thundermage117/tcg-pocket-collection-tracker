@@ -41,9 +41,11 @@ interface Props {
   range: Range
   expanded: boolean
   onToggle: () => void
+  comparing: boolean
+  onCompare: () => void
 }
 
-export function PackCard({ pack, position, filters, rank, range, expanded, onToggle }: Props) {
+export function PackCard({ pack, position, filters, rank, range, expanded, onToggle, comparing, onCompare }: Props) {
   const { t } = useTranslation(['common/sets', 'common/packs'])
   const { data: collection } = useMainWithAlt()
   const { setSelectedCardId } = useSelectedCard()
@@ -111,6 +113,18 @@ export function PackCard({ pack, position, filters, rank, range, expanded, onTog
               </span>
             )}
             {complete && <span className="rounded bg-green-500/15 px-1.5 py-0.5 text-[10px] font-medium text-green-400">all owned</span>}
+            {/* above the phone header's tap-to-open overlay */}
+            <button
+              type="button"
+              onClick={onCompare}
+              aria-pressed={comparing}
+              className={cn(
+                'relative z-10 cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-medium',
+                comparing ? 'bg-neutral-100 text-neutral-900' : 'bg-neutral-800 text-neutral-400 hover:text-neutral-200',
+              )}
+            >
+              {comparing ? '✓ Comparing' : '+ Compare'}
+            </button>
           </div>
         </div>
         <SetLogo expansionId={pack.expansionId} className="h-7 max-w-[60px] sm:h-9 sm:max-w-[72px]" />
