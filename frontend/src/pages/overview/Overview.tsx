@@ -19,6 +19,7 @@ import { CollectionRing } from '@/pages/overview/components/CollectionRing'
 import { CompletionHeatmap } from '@/pages/overview/components/CompletionHeatmap.tsx'
 import { TierTile } from '@/pages/overview/components/TierTile'
 import { TodayPanel } from '@/pages/overview/components/TodayPanel'
+import { cellModes } from '@/pages/overview/heatmapCells'
 import { bestChance, getPackChances } from '@/pages/overview/packChances'
 import { countByTier, inValue, type ValueOption, valueLabels, valueOptions } from '@/pages/overview/valueTiers'
 import { useCountAlt } from '@/services/profile/useProfile'
@@ -180,11 +181,12 @@ function Overview() {
           availableCards={availableCards}
           collectedCards={collectedCards}
           chances={chances}
-          cellMode={get('cells') === 'left' ? 'left' : 'pct'}
+          cellMode={cellModes.find((m) => m === get('cells')) ?? 'pct'}
           sortByValue={filters.value !== 'all'}
           rarity={filters.rarity}
           value={filters.value}
-          setCellMode={(mode) => update({ cells: mode === 'left' ? 'left' : undefined })}
+          setCellMode={(mode) => update({ cells: mode === 'pct' ? undefined : mode })}
+          deckbuildingMode={deckbuildingMode}
         />
       </article>
 

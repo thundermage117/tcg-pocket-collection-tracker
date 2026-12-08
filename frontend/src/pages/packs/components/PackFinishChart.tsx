@@ -118,7 +118,11 @@ export function PackFinishChart({ packs, rarity }: { packs: PackRow[]; rarity: P
             All {whole.curve.cards} missing {scope} of {setName}, switching packs as you go:
           </span>{' '}
           50% within {packsText(whole.curve.p50)}, 90% within {packsText(whole.curve.p90)}
-          <span className="text-neutral-400"> ({whole.mix.map((m) => `${Math.round(100 * m.share)}% ${t(m.name, { ns: 'common/packs' })}`).join(', ')})</span>.
+          <span className="text-neutral-400">
+            {' '}
+            (opening {whole.mix.map((m) => `${t(m.name, { ns: 'common/packs' })} ${Math.round(100 * m.share)}%`).join(', ')} of the time)
+          </span>
+          .
         </p>
       )}
       {chartable && (

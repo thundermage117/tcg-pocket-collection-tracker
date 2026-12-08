@@ -1,12 +1,16 @@
 // Personal fork: the completion heatmap's cell model: counts and missing cards per expansion × rarity cell, colour bands,
 // the legend and label formatting.
 
+import { FINISH_CAP, formatPacks } from '@/lib/packSim'
+import type { Effort } from '@/pages/overview/cellEffort'
 import { completionPct } from '@/pages/overview/completionPct'
 import { previewCount } from '@/pages/overview/components/MissingThumbs'
 import { type Card, type ExpansionId, type Rarity, tradableRarities } from '@/types'
 
-// What a cell shows: completion %, or how many cards are still missing
-export type CellMode = 'pct' | 'left'
+// What a cell shows: completion %, how many cards are still missing, packs until it's finished (50% mark), or the best
+// pack's chance of a new card
+export const cellModes = ['pct', 'left', 'packs', 'odds'] as const
+export type CellMode = (typeof cellModes)[number]
 
 // What sizes a pack on the map: cards missing from it, or how many of them one pack gives on average
 export type MapSize = 'missing' | 'odds'
@@ -80,11 +84,23 @@ export const swatches = {
 }
 type Swatch = keyof typeof swatches
 
-// Bands follow what the cell shows: % complete (bunched where cells actually sit, 80–100), or cards left
-export function cellSwatch({ collected, available }: Cell, mode: CellMode): Swatch {
+// Bands follow what the cell shows: % complete (bunched where cells actually sit, 80–100), cards left, packs to go (fewer is
+// brighter) or odds (higher is brighter)
+export function cellSwatch({ collected, available }: Cell, mode: CellMode, effort?: Effort): Swatch {
   const missing = available - collected
   if (missing === 0) {
     return 'done'
+  }
+  if (mode === 'packs' || mode === 'odds') {
+    if (!effort || effort.noPacks) {
+      return 'none'
+    }
+    if (mode === 'packs') {
+      const n = effort.p50 ?? Number.POSITIVE_INFINITY
+      return n <= 10 ? 'b4' : n <= 50 ? 'b3' : n <= 250 ? 'b2' : 'b1'
+    }
+    const odds = effort.odds ?? 0
+    return odds >= 0.35 ? 'b4' : odds >= 0.1 ? 'b3' : odds >= 0.02 ? 'b2' : 'b1'
   }
   if (mode === 'left') {
     return missing <= 2 ? 'b4' : missing <= 5 ? 'b3' : missing <= 15 ? 'b2' : 'b1'
@@ -109,6 +125,64 @@ export const legend: Record<CellMode, [Swatch, string][]> = {
     ['b4', '1–2'],
     ['done', 'complete'],
   ],
+  packs: [
+    ['b4', '≤10 packs'],
+    ['b3', '11–50'],
+    ['b2', '51–250'],
+    ['b1', '250+'],
+    ['none', 'not in packs'],
+    ['done', 'complete'],
+  ],
+  odds: [
+    ['b1', '<2%'],
+    ['b2', '2–9%'],
+    ['b3', '10–34%'],
+    ['b4', '35%+'],
+    ['none', 'not in packs'],
+    ['done', 'complete'],
+  ],
+}
+
+/** What an effort cell says: packs to its 50% mark ("38", "1.2k", "5k+") or the odds; "–" when no pack gives the cards. */
+export function formatEffort(c: Cell, mode: 'packs' | 'odds', effort: Effort | undefined) {
+  if (c.collected === c.available) {
+    return '✓'
+  }
+  if (!effort || effort.noPacks) {
+    return '–'
+  }
+  const odds = 100 * (effort.odds ?? 0)
+  return mode === 'packs' ? formatPacks(effort.p50) : odds < 0.1 ? '<0.1%' : formatChance(odds)
+}
+
+/** The longer version, for tooltips and the phone details bar. */
+export function describeEffort(mode: 'packs' | 'odds', effort: Effort | undefined, packName: (name: string) => string) {
+  if (!effort) {
+    return ''
+  }
+  if (effort.noPacks) {
+    return 'none of these come from packs you can open'
+  }
+  if (mode === 'odds') {
+    const odds = formatChance(100 * (effort.odds ?? 0))
+    return effort.expansions
+      ? `${odds} chance of a new one from the best pack in ${effort.expansions} expansion${effort.expansions === 1 ? '' : 's'}`
+      : `${odds} chance one ${packName(effort.oddsPack ?? '')} pack gives one`
+  }
+  if (effort.expansions) {
+    return effort.capped
+      ? `one of its expansions takes more than ${FINISH_CAP.toLocaleString()} packs to reach 50%`
+      : `≈${formatPacks(effort.p50)} packs: each of ${effort.expansions} expansion${effort.expansions === 1 ? '' : 's'}' 50% mark, added up`
+  }
+  const curve = effort.curve
+  const ninety = curve?.p90 === undefined ? `90% past ${FINISH_CAP.toLocaleString()}` : `90% in ${formatPacks(curve.p90)}`
+  const fifty = effort.p50 === undefined ? `50% past ${FINISH_CAP.toLocaleString()} packs` : `50% done in ${formatPacks(effort.p50)} packs`
+  const mix =
+    (effort.mix ?? []).length > 1
+      ? ` · opening ${(effort.mix ?? []).map((m) => `${packName(m.name)} ${Math.round(100 * m.share)}%`).join(', ')} of the time`
+      : ''
+  const unreachable = curve?.unreachable ? ` · ${curve.unreachable} not from packs` : ''
+  return `${fifty}, ${ninety}${mix}${unreachable}`
 }
 
 export function formatPct({ collected, available }: Cell) {

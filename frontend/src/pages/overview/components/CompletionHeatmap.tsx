@@ -9,6 +9,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { formatRarity } from '@/components/utils'
 import { expansions, getExpansionById } from '@/lib/CardsDB.ts'
 import { tiers } from '@/lib/rankings'
+import { getCellEffort } from '@/pages/overview/cellEffort'
 import { MissingThumbs } from '@/pages/overview/components/MissingThumbs'
 import { type MapSet, PackValueMap, tierOf } from '@/pages/overview/components/PackValueMap'
 import {
@@ -16,7 +17,9 @@ import {
   type CellMode,
   cellSwatch,
   countByCell,
+  describeEffort,
   formatChance,
+  formatEffort,
   formatLeft,
   formatPct,
   isNearlyDone,
@@ -58,9 +61,10 @@ interface Props {
   sortByValue: boolean // the overview's Value filter is on
   rarity: Rarity[] // the overview's rarity filter, carried to Rankings when a pack map block opens its tier
   value: ValueOption // the overview's Value filter, for the pack map's sentences
+  deckbuildingMode: boolean // the overview's deckbuilding filter, for the packs / odds cells
 }
 
-export function CompletionHeatmap({ availableCards, collectedCards, chances, cellMode, setCellMode, sortByValue, rarity, value }: Props) {
+export function CompletionHeatmap({ availableCards, collectedCards, chances, cellMode, setCellMode, sortByValue, rarity, value, deckbuildingMode }: Props) {
   const { t } = useTranslation(['common/sets', 'common/packs'])
   const navigate = useNavigate()
   const isMobile = useMediaQuery({ query: '(max-width: 767px)' }) // tailwind "md"
@@ -116,6 +120,14 @@ export function CompletionHeatmap({ availableCards, collectedCards, chances, cel
     }
   }, [availableCards, collectedCards])
   // odds are a pull rate per missing card, so they're only worked out while the map is on (its sizes and hover text use them)
+  // packs to finish / odds per cell: pull rates per missing card, so only worked out while one of those modes is on
+  const effortMode = cellMode === 'packs' || cellMode === 'odds' ? cellMode : undefined
+  const efforts = useMemo(
+    () => (effortMode && !showMap ? getCellEffort(availableCards, collectedCards, deckbuildingMode, effortMode, rarity) : undefined),
+    [availableCards, collectedCards, deckbuildingMode, effortMode, rarity, showMap],
+  )
+  const effortText = (row: string, col: string) =>
+    effortMode ? describeEffort(effortMode, efforts?.get(`${row}|${col}`), (name) => t(name, { ns: 'common/packs' })) : ''
   const packGaps = useMemo(() => getPackTierMap(availableCards, collectedCards, showMap), [availableCards, collectedCards, showMap])
 
   const cell = (row: string, col: string): Cell | undefined => {
@@ -259,7 +271,9 @@ export function CompletionHeatmap({ availableCards, collectedCards, chances, cel
     }
     const missing = c.available - c.collected
     const label = col === 'all' ? setName(row) : `${setName(row)} ${col}`
-    const swatch = cellSwatch(c, cellMode)
+    const effort = efforts?.get(`${row}|${col}`)
+    const swatch = cellSwatch(c, cellMode, effort)
+    const effortLine = missing > 0 ? effortText(row, col) : ''
     // Finished cells get the foil; its sweeps run as a wave from the top-left corner down to the totals
     const wave = (row === 'all' ? visibleRows.length : visibleRows.indexOf(row)) + (col === 'all' ? columns.length : columns.indexOf(col))
     const series = isSeriesRow(row) ? row.slice(2) : undefined
@@ -274,11 +288,11 @@ export function CompletionHeatmap({ availableCards, collectedCards, chances, cel
           onMouseEnter={isMobile ? undefined : () => setHovered({ row, col })}
           onMouseLeave={isMobile ? undefined : () => setHovered(null)}
           data-tooltip-id={isMobile ? undefined : 'completion-heatmap'}
-          data-tooltip-content={`${label}: ${c.collected} / ${c.available}${missing > 0 ? ` · ${missing} missing` : ' · complete'}`}
+          data-tooltip-content={`${label}: ${c.collected} / ${c.available}${missing > 0 ? ` · ${missing} missing` : ' · complete'}${effortLine ? ` · ${effortLine}` : ''}`}
           data-cell={`${row}|${col}`}
           aria-label={`${label}: ${c.collected} of ${c.available} collected`}
         >
-          {cellMode === 'left' ? formatLeft(c) : formatPct(c)}
+          {effortMode ? formatEffort(c, effortMode, effort) : cellMode === 'left' ? formatLeft(c) : formatPct(c)}
           {isNearlyDone(col, c) && <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-amber-400" />}
         </button>
       </td>
@@ -344,9 +358,12 @@ export function CompletionHeatmap({ availableCards, collectedCards, chances, cel
         <>
           {header(`${setName(row)} · ${rarityLabel(col)}`)}
           <div className="flex items-center justify-between gap-3">
-            <p className="text-neutral-300 text-sm tabular-nums">
-              {c.collected} / {c.available} owned · {missing > 0 ? `${missing} missing` : 'complete'}
-            </p>
+            <div>
+              <p className="text-neutral-300 text-sm tabular-nums">
+                {c.collected} / {c.available} owned · {missing > 0 ? `${missing} missing` : 'complete'}
+              </p>
+              {missing > 0 && effortMode && <p className="mt-0.5 text-neutral-400 text-xs">{effortText(row, col)}</p>}
+            </div>
             {missing > 0 && (
               <button
                 type="button"
@@ -378,7 +395,13 @@ export function CompletionHeatmap({ availableCards, collectedCards, chances, cel
           ? 'Big = worth opening now: size is how many new cards one pack gives you on average. Rare cards barely count, since you seldom pull them; "1/50" means one in every 50 packs.'
           : "Big = lots left to collect: size is how many cards you're still missing from the pack."
       } Colours are value tiers. Click a block to open its tier on Rankings.`
-    : `"New card" is the chance one pack gives a card you're missing. ${isMobile ? 'Tap a cell for details.' : 'Click a cell or a chance to see the cards.'} A series row opens its expansions.`
+    : `${
+        cellMode === 'packs'
+          ? `Packs until a 50% chance the cell is finished, opening whichever of the expansion's packs gives the most each time; ${rarity.length > 0 ? 'the last column counts the filtered rarities' : 'the last column counts ◊–◊◊◊◊ only, since ☆ and up would put every row in the thousands'}. Series rows add up their expansions. Trades and alt gifts aren't counted.`
+          : cellMode === 'odds'
+            ? "The best pack's chance of giving at least one card you're missing in the cell. Series rows show their best expansion."
+            : ''
+      } "New card" is the chance one pack gives a card you're missing. ${isMobile ? 'Tap a cell for details.' : 'Click a cell or a chance to see the cards.'} A series row opens its expansions.`
 
   return (
     <section className="mt-4 rounded-lg border border-neutral-700 bg-neutral-800 p-3 sm:p-4">
@@ -405,6 +428,12 @@ export function CompletionHeatmap({ availableCards, collectedCards, chances, cel
             </ToggleGroupItem>
             <ToggleGroupItem value="left" className="h-7 px-2 text-xs">
               Cards left
+            </ToggleGroupItem>
+            <ToggleGroupItem value="packs" className="h-7 px-2 text-xs" title="Packs until a 50% chance it's finished">
+              Packs to go
+            </ToggleGroupItem>
+            <ToggleGroupItem value="odds" className="h-7 px-2 text-xs" title="The best pack's chance of a card you're missing">
+              Odds
             </ToggleGroupItem>
             {!isMobile && (
               <ToggleGroupItem value="map" className="h-7 px-2 text-xs" aria-label="Pack value map">
