@@ -143,3 +143,6 @@ export function formatPacks(n: number | undefined) {
   }
   return n < 1000 ? n.toLocaleString() : `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`
 }
+
+/** Chance every card is owned after n packs of one pack, from each card's odds in it (closed form, for charts). */
+export const doneAfter = (odds: number[], n: number) => odds.reduce((acc, p) => (p > 0 ? acc * (1 - (1 - p) ** n) : acc), 1)

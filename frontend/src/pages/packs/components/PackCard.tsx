@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 import { PROVISIONAL_VOTES } from '@/lib/ValueDB'
 import { useSelectedCard } from '@/services/collection/useCollection'
 import { useMainWithAlt } from '@/services/profile/useProfileCollection'
+import { finishLine } from '../finish'
 import {
   completionStat,
   fill,
@@ -53,7 +54,8 @@ export function PackCard({ pack, position, filters, rank, range, expanded, onTog
   // the headline is the number the packs are sorted by
   const headline = completion ? completionStat(pack, filters.rarity) : quality ? valueStat(pack.weighted) : packStat(pack, filters)
   const score = scoreOf(pack, rank)
-  const others = otherStats(pack, rank, filters, collection !== undefined)
+  const finish = completion ? finishLine(pack.finish, filters.rarity) : undefined
+  const others = [...otherStats(pack, rank, filters, collection !== undefined), ...(finish ? [finish] : [])]
   const share = range.max > 0 ? Math.round((100 * score) / range.max) : 0
   const toggleLabel = expanded
     ? 'Show less'

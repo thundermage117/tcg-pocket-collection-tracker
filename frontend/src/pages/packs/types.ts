@@ -3,8 +3,9 @@ import { type BoosterValue, matchesFilters, type PackFilters, type PackRarity } 
 import { tierFor, tiers, twoStarPosition } from '@/lib/rankings'
 import { demandScore, getCardValue, kindLabel, type TwoStarKind } from '@/lib/ValueDB'
 import type { Card } from '@/types'
+import type { PackFinish } from './finish'
 
-export interface PackRow extends BoosterValue {
+export interface PackRow extends BoosterValue, PackFinish {
   id: string
 }
 

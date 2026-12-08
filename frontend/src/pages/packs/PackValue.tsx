@@ -15,8 +15,10 @@ import { userQuery } from '@/services/auth/useAuth'
 import { useMainWithAlt } from '@/services/profile/useProfileCollection'
 import { PackCard } from './components/PackCard'
 import { PackControls } from './components/PackControls'
+import { PackFinishChart } from './components/PackFinishChart'
 import { PackOdds } from './components/PackOdds'
 import { PackSummary } from './components/PackSummary'
+import { packFinish } from './finish'
 import {
   chaseTiers,
   describeTarget,
@@ -88,8 +90,14 @@ export default function PackValue() {
   )
 
   const all: PackRow[] = useMemo(
-    () => getBoosterValues(collection, filters).map((b) => ({ ...b, id: `${b.expansionId}-${b.packName}` })),
-    [collection, filters],
+    () =>
+      getBoosterValues(collection, filters).map((b) => ({
+        ...b,
+        id: `${b.expansionId}-${b.packName}`,
+        // Complete only: how many packs until the rarity (◊–◊◊◊◊ under All) is finished
+        ...(completion ? packFinish(b, collection, filters.rarity) : {}),
+      })),
+    [collection, filters, completion],
   )
   const score = (b: PackRow) => scoreOf(b, rank)
   const seriesOptions = useMemo(() => ['All', ...new Set(all.map((b) => b.expansionId[0]))], [all])
@@ -149,7 +157,7 @@ export default function PackValue() {
       {!waiting && packs.length > 0 && ranked && (
         <PackSummary pack={packs[0]} next={packs[1]} filters={filters} rank={rank}>
           {/* the "≥1 hit within n packs" curve sits at 100% for nearly every pack with a missing ◊, so completion skips it */}
-          {!completion && <PackOdds packs={packs} filters={filters} />}
+          {completion ? <PackFinishChart packs={packs} rarity={rarity} /> : <PackOdds packs={packs} filters={filters} />}
         </PackSummary>
       )}
       {!ranked && (
@@ -208,6 +216,12 @@ export default function PackValue() {
               <Faq q="Why does it start on All?">
                 It ranks almost exactly as ◊–◊◊◊◊ alone would: ☆ and up come so rarely they barely move the number. They do count toward "Complete" and the
                 owned bar, though. Pick one rarity to chase it alone.
+              </Faq>
+              <Faq q="What does “Finish ◊–◊◊◊◊: 50% by 38 · 90% by 61 packs” mean?">
+                How many packs of that pack it takes to own every card of the rarity you're missing from it: half the time 38 are enough, 9 times in 10 it's 61.
+                Under All it counts ◊–◊◊◊◊ only, since ☆ and up would put most packs in the thousands; pick one rarity to see its own number. The banner adds
+                the whole expansion, opening whichever of its packs gives the most at each point. It uses each card's real pull odds and treats the cards as
+                independent, a close approximation; trades, alt gifts and pack points aren't counted.
               </Faq>
               <Faq q="What's the bar under each pack?">How much of that pack you already own. Count alt's cards adds what your alt can give you.</Faq>
             </>
