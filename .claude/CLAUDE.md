@@ -57,8 +57,11 @@ guidance goes here or in FORK.md. Where the two disagree, this file wins.
 - **UI wording (2026-11-16):** "expansion" (upstream's term) for a set like A1, "pack" for a booster inside one. Don't
   write "set" in user-visible text (the `?set=` URL params and code names stay). Reword upstream strings through the
   `overrides` map in `frontend/src/i18n.ts`, not by editing upstream's locale JSON.
-- **Stale upstream docs/scripts:** `pnpm sync-locales` no longer exists. `pnpm scraper` calls `scripts/scraper.js`,
-  but the file is `scripts/scraper.ts`.
+- **Stale upstream docs/scripts:** `pnpm sync-locales` and `pnpm scraper` no longer exist; card data comes from
+  `pnpm import-pokemon-zone` (the `import-pokemon-zone` / `add-set` skills).
+- **`evolves_from` (Pokédex evolution lines) is fork-only.** Upstream's importer rebuilds every card without it, so our
+  `import-pokemon-zone` script runs `scripts/backfill-evolves-from.ts` after the import (seeded from the committed
+  `cards.json`, Limitless for new names). Keep that step if upstream changes the script line.
 - **Tooling:** pnpm isn't global on the dev machine (`npx pnpm@12.4.1`). The lefthook git hooks need a `pnpm` shim
   on PATH.
   - The root `package.json` pin (`pnpm@12.4.1`) is the one that counts. `frontend/package.json`'s `pnpm@10.2.1` is
