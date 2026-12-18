@@ -1,4 +1,5 @@
-// Personal fork: card tier lists — ☆☆ community Elo and most-wanted by trade demand — and a demand map of the same cards.
+// Personal fork: card tier lists — ☆☆ community Elo and most-wanted by trade demand — a demand map of the same cards, and
+// Most wanted laid out by rarity.
 // Tab and filters live in the URL (?tab=wanted&set=B1&foils=1&q=…), so links, refresh and back keep the view.
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -19,11 +20,12 @@ import { useSelectedCard } from '@/services/collection/useCollection'
 import { useMainWithAlt } from '@/services/profile/useProfileCollection'
 import { type ExpansionId, type Rarity, rarities } from '@/types'
 import { DemandMap } from './components/DemandMap'
+import { RarityStrips } from './components/RarityStrips'
 import { TierNav } from './components/TierNav'
 import { TierSection, tierAnchor } from './components/TierSection'
 
-type Tab = 'elo' | 'wanted' | 'demand'
-type TierTab = Exclude<Tab, 'demand'>
+type Tab = 'elo' | 'wanted' | 'demand' | 'rarity'
+type TierTab = Exclude<Tab, 'demand' | 'rarity'>
 type KindOption = 'all' | TwoStarKind
 
 // a filtered list this small opens every tier
@@ -44,6 +46,7 @@ const setsByTab: Record<Tab, ('all' | ExpansionId)[]> = {
   elo: setOptions(rankings.elo),
   wanted: setOptions(wantedWithFoils),
   demand: setOptions(demandMapWithFoils),
+  rarity: setOptions(wantedWithFoils),
 }
 
 const scores: Record<TierTab, (e: RankedCard) => string> = {
@@ -71,12 +74,14 @@ const tierRange = (tab: TierTab, i: number) => {
 }
 
 const defaultOpen = new Set(['SSS', 'SS', 'S', 'A'])
-const tabs: Tab[] = ['elo', 'wanted', 'demand']
+const tabs: Tab[] = ['elo', 'wanted', 'demand', 'rarity']
 const descriptions: Record<Tab, string> = {
   elo: 'All ☆☆ cards by community vote Elo (pokemontcglivetrade), adjusted for vote count. Tiers split where the Elo jumps.',
   wanted: 'Every rarity by trade demand: wishlists per trade-list offer (eleet), adjusted for how many are listed. Reprints count as their original.',
   demand:
     'Every card eleet tracks, by wishlists per offer (height) against how much it is listed overall. Above the dashed average line is more wanted than average. Reprints count as their original.',
+  rarity:
+    'Most wanted, one column per rarity: each dot is a card at its trade demand, coloured by its tier. Where a column bulges, many cards share that demand.',
 }
 
 export default function Rankings() {
@@ -90,7 +95,7 @@ export default function Rankings() {
 
   // defaults are left out of the URL; unknown values fall back to them
   const tab: Tab = tabs.find((t) => t === params.get('tab')) ?? 'elo'
-  const tierTab: TierTab = tab === 'demand' ? 'wanted' : tab
+  const tierTab: TierTab = tab === 'elo' ? 'elo' : 'wanted'
   const search = params.get('q') ?? ''
   const set = setsByTab[tab].find((id) => id === params.get('set')) ?? 'all'
   const kind = kindOptions.find((k) => k === params.get('kind')) ?? 'all'
@@ -177,7 +182,12 @@ export default function Rankings() {
               Most wanted
             </TabsTrigger>
             <TabsTrigger className="rounded-sm" value="demand">
-              Demand map
+              <span className="sm:hidden">Map</span>
+              <span className="max-sm:hidden">Demand map</span>
+            </TabsTrigger>
+            <TabsTrigger className="rounded-sm" value="rarity">
+              <span className="sm:hidden">Rarity</span>
+              <span className="max-sm:hidden">By rarity</span>
             </TabsTrigger>
           </TabsList>
         </Tabs>
@@ -228,6 +238,14 @@ export default function Rankings() {
         ) : (
           <DemandMap points={mapPoints} owned={showOwned ? owned : undefined} onSelect={(c) => setSelectedCardId(c.internal_id)} />
         )
+      ) : tab === 'rarity' && filtered.length > 0 ? (
+        <RarityStrips
+          entries={filtered}
+          ranking={ranking}
+          owned={showOwned ? owned : undefined}
+          onFocus={(r) => update({ rarity: rarityFilter.length === 1 && rarityFilter[0] === r ? undefined : r })}
+          onSelect={(c) => setSelectedCardId(c.internal_id)}
+        />
       ) : filtered.length === 0 ? (
         <p className="py-12 text-center text-neutral-400">No cards match these filters.</p>
       ) : (

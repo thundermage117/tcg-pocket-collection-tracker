@@ -33,6 +33,55 @@ export const newestSet = (points: DemandPoint[]) => {
   return expansions.findLast((e) => present.has(e.id))?.id
 }
 
+export const MAX_ZOOM = 40 // the narrowest view, as a fraction of the full span of each axis
+
+// Keeps a span between full / MAX_ZOOM and full, starting at `lo`, slid back inside [f0, f1]
+export const slide = (lo: number, span: number, f0: number, f1: number): [number, number] => {
+  const s = Math.min(Math.max(span, (f1 - f0) / MAX_ZOOM), f1 - f0)
+  const start = Math.min(Math.max(lo, f0), f1 - s)
+  return [start, start + s]
+}
+
+// Scales [a0, a1] by 1 / factor around c, keeping c at the same place on screen
+export const zoomAxis = (a0: number, a1: number, factor: number, c: number, f0: number, f1: number) => {
+  const s = Math.min(Math.max((a1 - a0) / factor, (f1 - f0) / MAX_ZOOM), f1 - f0)
+  return slide(c - ((c - a0) / (a1 - a0)) * s, s, f0, f1)
+}
+
+// Ticks per decade, coarse to fine; the finest set that stays within `most` ticks wins, so they get finer as the view
+// zooms in. Past a few tenths of a decade even 1…9 gives under three, so the ticks fall back to evenly stepped round numbers.
+const tickSets = [[1], [1, 3], [1, 2, 5], [1, 1.5, 2, 3, 5, 7], [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 9]]
+export const ticksFor = (lo: number, hi: number, most: number) => {
+  const [min, max] = [10 ** lo, 10 ** hi]
+  let best: number[] = []
+  for (const steps of tickSets) {
+    const ticks: number[] = []
+    for (let k = Math.floor(lo); 10 ** k <= max; k++) {
+      for (const m of steps) {
+        const tick = Number((m * 10 ** k).toPrecision(2))
+        if (tick >= min && tick <= max) {
+          ticks.push(tick)
+        }
+      }
+    }
+    if (ticks.length > most) {
+      break
+    }
+    best = ticks
+  }
+  if (best.length >= 3) {
+    return best
+  }
+  const raw = (max - min) / 3
+  const unit = 10 ** Math.floor(Math.log10(raw))
+  const step = unit * (raw / unit >= 5 ? 5 : raw / unit >= 2 ? 2 : 1)
+  const ticks: number[] = []
+  for (let tick = Math.ceil(min / step) * step; tick <= max; tick += step) {
+    ticks.push(Number(tick.toPrecision(6)))
+  }
+  return ticks
+}
+
 // How far a tap may land from a dot and still pick it, in px: dense clusters are far smaller than a fingertip
 export const TAP_RADIUS = 32
 
