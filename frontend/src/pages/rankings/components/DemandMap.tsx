@@ -61,9 +61,9 @@ interface Props {
   onSelect: (card: Card) => void
 }
 
-// heatmap cells: about 70 across the plot (~16px on desktop, ~10 on a phone), so a cell gathers several cards and the shading
-// reads as density rather than as square dots
-const CELLS_ACROSS = 70
+// heatmap cells: about 120 across the plot (~9px on desktop, 7px on a phone). Bigger reads as blocks on desktop; much smaller
+// and a cell rarely holds more than one card, so it stops reading as density
+const CELLS_ACROSS = 120
 
 export function DemandMap({ points, owned, onSelect }: Props) {
   const { t, i18n } = useTranslation('common/sets')
@@ -186,7 +186,7 @@ export function DemandMap({ points, owned, onSelect }: Props) {
     ctx.clip()
     if (dense) {
       // counts per screen cell, rest and highlighted apart; alpha follows log count, so a lone card still shows
-      const cell = Math.max(8, pw / CELLS_ACROSS)
+      const cell = Math.max(7, pw / CELLS_ACROSS)
       const cols = Math.ceil(pw / cell)
       const rows = Math.ceil(ph / cell)
       const rest = new Uint16Array(cols * rows)
