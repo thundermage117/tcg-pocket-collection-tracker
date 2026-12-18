@@ -7,9 +7,9 @@ import { completionPct } from '@/pages/overview/completionPct'
 import { previewCount } from '@/pages/overview/components/MissingThumbs'
 import { type Card, type ExpansionId, type Rarity, tradableRarities } from '@/types'
 
-// What a cell shows: completion %, how many cards are still missing, packs until it's finished (50% mark), or the best
-// pack's chance of a new card
-export const cellModes = ['pct', 'left', 'packs', 'odds'] as const
+// What a cell shows: how many cards are still missing (coloured by % complete, which the tooltip spells out), or packs
+// until it's finished (50% mark). The best pack's odds already sit at the end of each row, so they aren't a cell mode.
+export const cellModes = ['left', 'packs'] as const
 export type CellMode = (typeof cellModes)[number]
 
 // What sizes a pack on the map: cards missing from it, or how many of them one pack gives on average
@@ -84,46 +84,32 @@ export const swatches = {
 }
 type Swatch = keyof typeof swatches
 
-// Bands follow what the cell shows: % complete (bunched where cells actually sit, 80–100), cards left, packs to go (fewer is
-// brighter) or odds (higher is brighter)
+// Bands: packs to go (fewer is brighter), or % complete (bunched where cells actually sit, 80–100) under the cards-left count,
+// so a 3 left of 200 reads as nearly done and a 3 left of 4 doesn't
 export function cellSwatch({ collected, available }: Cell, mode: CellMode, effort?: Effort): Swatch {
   const missing = available - collected
   if (missing === 0) {
     return 'done'
   }
-  if (mode === 'packs' || mode === 'odds') {
+  if (mode === 'packs') {
     if (!effort || effort.noPacks) {
       return 'none'
     }
-    if (mode === 'packs') {
-      const n = effort.p50 ?? Number.POSITIVE_INFINITY
-      return n <= 10 ? 'b4' : n <= 50 ? 'b3' : n <= 250 ? 'b2' : 'b1'
-    }
-    const odds = effort.odds ?? 0
-    return odds >= 0.35 ? 'b4' : odds >= 0.1 ? 'b3' : odds >= 0.02 ? 'b2' : 'b1'
-  }
-  if (mode === 'left') {
-    return missing <= 2 ? 'b4' : missing <= 5 ? 'b3' : missing <= 15 ? 'b2' : 'b1'
+    const n = effort.p50 ?? Number.POSITIVE_INFINITY
+    return n <= 10 ? 'b4' : n <= 50 ? 'b3' : n <= 250 ? 'b2' : 'b1'
   }
   const pct = (100 * collected) / available
   return collected === 0 ? 'none' : pct < 50 ? 'b1' : pct < 80 ? 'b2' : pct < 95 ? 'b3' : 'b4'
 }
 
 export const legend: Record<CellMode, [Swatch, string][]> = {
-  pct: [
+  left: [
     ['none', '0%'],
     ['b1', '1–49%'],
     ['b2', '50–79%'],
     ['b3', '80–94%'],
     ['b4', '95–99%'],
     ['done', '100%'],
-  ],
-  left: [
-    ['b1', '16+'],
-    ['b2', '6–15'],
-    ['b3', '3–5'],
-    ['b4', '1–2'],
-    ['done', 'complete'],
   ],
   packs: [
     ['b4', '≤10 packs'],
@@ -133,41 +119,26 @@ export const legend: Record<CellMode, [Swatch, string][]> = {
     ['none', 'not in packs'],
     ['done', 'complete'],
   ],
-  odds: [
-    ['b1', '<2%'],
-    ['b2', '2–9%'],
-    ['b3', '10–34%'],
-    ['b4', '35%+'],
-    ['none', 'not in packs'],
-    ['done', 'complete'],
-  ],
 }
 
-/** What an effort cell says: packs to its 50% mark ("38", "1.2k", "5k+") or the odds; "–" when no pack gives the cards. */
-export function formatEffort(c: Cell, mode: 'packs' | 'odds', effort: Effort | undefined) {
+/** What a packs-to-go cell says: packs to its 50% mark ("38", "1.2k", "5k+"); "–" when no pack gives the cards. */
+export function formatEffort(c: Cell, effort: Effort | undefined) {
   if (c.collected === c.available) {
     return '✓'
   }
   if (!effort || effort.noPacks) {
     return '–'
   }
-  const odds = 100 * (effort.odds ?? 0)
-  return mode === 'packs' ? formatPacks(effort.p50) : odds < 0.1 ? '<0.1%' : formatChance(odds)
+  return formatPacks(effort.p50)
 }
 
 /** The longer version, for tooltips and the phone details bar. */
-export function describeEffort(mode: 'packs' | 'odds', effort: Effort | undefined, packName: (name: string) => string) {
+export function describeEffort(effort: Effort | undefined, packName: (name: string) => string) {
   if (!effort) {
     return ''
   }
   if (effort.noPacks) {
     return 'none of these come from packs you can open'
-  }
-  if (mode === 'odds') {
-    const odds = formatChance(100 * (effort.odds ?? 0))
-    return effort.expansions
-      ? `${odds} chance of a new one from the best pack in ${effort.expansions} expansion${effort.expansions === 1 ? '' : 's'}`
-      : `${odds} chance one ${packName(effort.oddsPack ?? '')} pack gives one`
   }
   if (effort.expansions) {
     return effort.capped
@@ -185,8 +156,9 @@ export function describeEffort(mode: 'packs' | 'odds', effort: Effort | undefine
   return `${fifty}, ${ninety}${mix}${unreachable}`
 }
 
-export function formatPct({ collected, available }: Cell) {
-  return `${completionPct(collected, available)}%`
+/** The tooltip's and details bar's "12 / 40 owned (30%)" */
+export function formatOwned({ collected, available }: Cell) {
+  return `${collected} / ${available} owned (${completionPct(collected, available)}%)`
 }
 
 export function formatLeft({ collected, available }: Cell) {

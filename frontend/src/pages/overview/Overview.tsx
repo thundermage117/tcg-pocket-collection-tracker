@@ -181,11 +181,11 @@ function Overview() {
           availableCards={availableCards}
           collectedCards={collectedCards}
           chances={chances}
-          cellMode={cellModes.find((m) => m === get('cells')) ?? 'pct'}
+          cellMode={cellModes.find((m) => m === get('cells')) ?? 'left'}
           sortByValue={filters.value !== 'all'}
           rarity={filters.rarity}
           value={filters.value}
-          setCellMode={(mode) => update({ cells: mode === 'pct' ? undefined : mode })}
+          setCellMode={(mode) => update({ cells: mode === 'left' ? undefined : mode })}
           deckbuildingMode={deckbuildingMode}
         />
       </article>
