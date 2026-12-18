@@ -123580,6 +123580,7 @@
     "name": "Gloom",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Oddish",
     "attacks": [
       {
         "cost": ["grass"],
@@ -123608,6 +123609,7 @@
     "name": "Bellossom",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Gloom",
     "attacks": [
       {
         "cost": ["grass", "grass"],
@@ -123664,6 +123666,7 @@
     "name": "Venomoth",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Venonat",
     "attacks": [
       {
         "cost": ["colorless", "colorless"],
@@ -123752,6 +123755,7 @@
     "name": "Golisopod",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Wimpod",
     "attacks": [
       {
         "cost": ["grass", "grass", "colorless"],
@@ -123836,6 +123840,7 @@
     "name": "Volcarona",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Larvesta",
     "attacks": [
       {
         "cost": ["colorless", "colorless"],
@@ -123892,6 +123897,7 @@
     "name": "Braixen",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Fennekin",
     "attacks": [
       {
         "cost": ["fire", "fire"],
@@ -123920,6 +123926,7 @@
     "name": "Mega Delphox ex",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Braixen",
     "attacks": [
       {
         "cost": ["fire", "fire", "colorless"],
@@ -123976,6 +123983,7 @@
     "name": "Centiskorch",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Sizzlipede",
     "attacks": [
       {
         "cost": ["fire", "fire", "fire", "colorless"],
@@ -124032,6 +124040,7 @@
     "name": "Seadra",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Horsea",
     "attacks": [
       {
         "cost": ["water"],
@@ -124060,6 +124069,7 @@
     "name": "Kingdra",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Seadra",
     "attacks": [
       {
         "cost": ["water"],
@@ -124116,6 +124126,7 @@
     "name": "Mega Starmie ex",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Staryu",
     "attacks": [
       {
         "cost": ["water", "water", "water"],
@@ -124200,6 +124211,7 @@
     "name": "Wailord",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Wailmer",
     "attacks": [
       {
         "cost": ["water", "water", "colorless", "colorless"],
@@ -124312,6 +124324,7 @@
     "name": "Toxapex",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Mareanie",
     "attacks": [
       {
         "cost": ["water", "water"],
@@ -124368,6 +124381,7 @@
     "name": "Alolan Raichu",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Pikachu",
     "attacks": [
       {
         "cost": ["lightning", "lightning", "lightning"],
@@ -124424,6 +124438,7 @@
     "name": "Lanturn",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Chinchou",
     "attacks": [
       {
         "cost": ["lightning", "colorless", "colorless"],
@@ -124508,6 +124523,7 @@
     "name": "Eelektrik",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Tynamo",
     "attacks": [
       {
         "cost": ["lightning"],
@@ -124536,6 +124552,7 @@
     "name": "Mega Eelektross ex",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Eelektrik",
     "attacks": [
       {
         "cost": ["lightning", "lightning", "lightning"],
@@ -124652,6 +124669,7 @@
     "name": "Togetic",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Togepi",
     "attacks": [
       {
         "cost": ["colorless"],
@@ -124680,6 +124698,7 @@
     "name": "Togekiss",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Togetic",
     "attacks": [
       {
         "cost": ["colorless", "colorless"],
@@ -124740,6 +124759,7 @@
     "name": "Xatu",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Natu",
     "attacks": [
       {
         "cost": ["psychic", "psychic"],
@@ -124824,6 +124844,7 @@
     "name": "Jellicent",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Frillish",
     "attacks": [
       {
         "cost": ["colorless", "colorless", "colorless"],
@@ -124908,6 +124929,7 @@
     "name": "Polteageist",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Sinistea",
     "attacks": [
       {
         "cost": ["psychic"],
@@ -124964,6 +124986,7 @@
     "name": "Machoke",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Machop",
     "attacks": [
       {
         "cost": ["fighting", "fighting", "fighting"],
@@ -124992,6 +125015,7 @@
     "name": "Machamp",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Machoke",
     "attacks": [
       {
         "cost": ["fighting", "fighting", "fighting", "colorless"],
@@ -125048,6 +125072,7 @@
     "name": "Whiscash",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Barboach",
     "attacks": [
       {
         "cost": ["fighting", "fighting"],
@@ -125104,6 +125129,7 @@
     "name": "Claydol",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Baltoy",
     "attacks": [
       {
         "cost": ["colorless", "colorless"],
@@ -125192,6 +125218,7 @@
     "name": "Palossand",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Sandygast",
     "attacks": [
       {
         "cost": ["fighting", "colorless", "colorless", "colorless"],
@@ -125248,6 +125275,7 @@
     "name": "Sharpedo",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Carvanha",
     "attacks": [
       {
         "cost": ["darkness", "darkness", "darkness"],
@@ -125304,6 +125332,7 @@
     "name": "Liepard",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Purrloin",
     "attacks": [
       {
         "cost": ["darkness"],
@@ -125360,6 +125389,7 @@
     "name": "Bisharp",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Pawniard",
     "attacks": [
       {
         "cost": ["darkness", "colorless"],
@@ -125388,6 +125418,7 @@
     "name": "Kingambit",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Bisharp",
     "attacks": [
       {
         "cost": ["darkness", "colorless", "colorless"],
@@ -125444,6 +125475,7 @@
     "name": "Dragalge",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Skrelp",
     "attacks": [
       {
         "cost": ["darkness"],
@@ -125500,6 +125532,7 @@
     "name": "Galarian Perrserker ex",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Galarian Meowth",
     "attacks": [
       {
         "cost": ["metal", "colorless"],
@@ -125612,6 +125645,7 @@
     "name": "Drakloak",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Dreepy",
     "attacks": [
       {
         "cost": ["fire", "psychic"],
@@ -125640,6 +125674,7 @@
     "name": "Dragapult",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Drakloak",
     "attacks": [
       {
         "cost": ["fire", "psychic", "colorless"],
@@ -125696,6 +125731,7 @@
     "name": "Pidgeotto",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Pidgey",
     "attacks": [
       {
         "cost": ["colorless", "colorless"],
@@ -125724,6 +125760,7 @@
     "name": "Pidgeot",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Pidgeotto",
     "attacks": [
       {
         "cost": ["colorless", "colorless"],
@@ -125846,6 +125883,7 @@
     "name": "Grafaiai",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Shroodle",
     "attacks": [
       {
         "cost": ["colorless", "colorless"],
@@ -126012,6 +126050,7 @@
     "name": "Bellossom",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Gloom",
     "attacks": [
       {
         "cost": ["grass", "grass"],
@@ -126068,6 +126107,7 @@
     "name": "Braixen",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Fennekin",
     "attacks": [
       {
         "cost": ["fire", "fire"],
@@ -126124,6 +126164,7 @@
     "name": "Togekiss",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Togetic",
     "attacks": [
       {
         "cost": ["colorless", "colorless"],
@@ -126156,6 +126197,7 @@
     "name": "Polteageist",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Sinistea",
     "attacks": [
       {
         "cost": ["psychic"],
@@ -126184,6 +126226,7 @@
     "name": "Machamp",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Machoke",
     "attacks": [
       {
         "cost": ["fighting", "fighting", "fighting", "colorless"],
@@ -126212,6 +126255,7 @@
     "name": "Liepard",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Purrloin",
     "attacks": [
       {
         "cost": ["darkness"],
@@ -126240,6 +126284,7 @@
     "name": "Dragapult",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Drakloak",
     "attacks": [
       {
         "cost": ["fire", "psychic", "colorless"],
@@ -126319,6 +126364,7 @@
     "name": "Mega Delphox ex",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Braixen",
     "attacks": [
       {
         "cost": ["fire", "fire", "colorless"],
@@ -126347,6 +126393,7 @@
     "name": "Mega Starmie ex",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Staryu",
     "attacks": [
       {
         "cost": ["water", "water", "water"],
@@ -126403,6 +126450,7 @@
     "name": "Mega Eelektross ex",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Eelektrik",
     "attacks": [
       {
         "cost": ["lightning", "lightning", "lightning"],
@@ -126431,6 +126479,7 @@
     "name": "Galarian Perrserker ex",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Galarian Meowth",
     "attacks": [
       {
         "cost": ["metal", "colorless"],
@@ -126562,6 +126611,7 @@
     "name": "Mega Delphox ex",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Braixen",
     "attacks": [
       {
         "cost": ["fire", "fire", "colorless"],
@@ -126590,6 +126640,7 @@
     "name": "Mega Starmie ex",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Staryu",
     "attacks": [
       {
         "cost": ["water", "water", "water"],
@@ -126646,6 +126697,7 @@
     "name": "Mega Eelektross ex",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Eelektrik",
     "attacks": [
       {
         "cost": ["lightning", "lightning", "lightning"],
@@ -126674,6 +126726,7 @@
     "name": "Galarian Perrserker ex",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Galarian Meowth",
     "attacks": [
       {
         "cost": ["metal", "colorless"],
@@ -126736,6 +126789,7 @@
     "name": "Alolan Raichu",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Pikachu",
     "attacks": [
       {
         "cost": ["lightning", "lightning", "lightning"],
@@ -126826,6 +126880,7 @@
     "name": "Venomoth",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Venonat",
     "attacks": [
       {
         "cost": ["colorless", "colorless"],
@@ -126886,6 +126941,7 @@
     "name": "Golisopod",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Wimpod",
     "attacks": [
       {
         "cost": ["grass", "grass", "colorless"],
@@ -126914,6 +126970,7 @@
     "name": "Kingdra",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Seadra",
     "attacks": [
       {
         "cost": ["water"],
@@ -126998,6 +127055,7 @@
     "name": "Eelektrik",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Tynamo",
     "attacks": [
       {
         "cost": ["lightning"],
@@ -127082,6 +127140,7 @@
     "name": "Alolan Exeggutor ex",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Exeggcute",
     "attacks": [
       {
         "cost": ["grass", "grass", "grass"],
@@ -127110,6 +127169,7 @@
     "name": "Wailord ex",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Wailmer",
     "attacks": [
       {
         "cost": ["water", "water", "water", "water"],
@@ -127166,6 +127226,7 @@
     "name": "Mega Eelektross ex",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Eelektrik",
     "attacks": [
       {
         "cost": ["lightning", "lightning", "lightning"],
@@ -133921,6 +133982,7 @@
     "name": "Venomoth",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Venonat",
     "attacks": [
       {
         "cost": ["colorless", "colorless"],
@@ -133981,6 +134043,7 @@
     "name": "Weepinbell",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Bellsprout",
     "attacks": [
       {
         "cost": ["grass", "colorless"],
@@ -134009,6 +134072,7 @@
     "name": "Mega Victreebel ex",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Weepinbell",
     "attacks": [
       {
         "cost": ["grass", "grass"],
@@ -134065,6 +134129,7 @@
     "name": "Volcarona",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Larvesta",
     "attacks": [
       {
         "cost": ["fire", "fire", "colorless", "colorless"],
@@ -134256,6 +134321,7 @@
     "name": "Flaaffy",
     "card_type": "pokémon",
     "evolution_type": "stage1",
+    "evolves_from": "Mareep",
     "attacks": [
       {
         "cost": ["lightning", "colorless"],
@@ -134284,6 +134350,7 @@
     "name": "Ampharos",
     "card_type": "pokémon",
     "evolution_type": "stage2",
+    "evolves_from": "Flaaffy",
     "attacks": [
       {
         "cost": ["lightning", "lightning", "colorless"],
