@@ -61,9 +61,36 @@ interface Props {
   onSelect: (card: Card) => void
 }
 
-// heatmap cells: about 70 across the plot (~16px on desktop, ~10 on a phone), so a cell gathers several cards and the shading
-// reads as density rather than as square dots
-const CELLS_ACROSS = 70
+// The dense view's density: cards counted on a GRID px grid, box-blurred (three passes, close to a Gaussian) by about a
+// BLUR_ACROSS-th of the plot's width, so it reads as one smooth surface on desktop and on a phone alike
+const GRID = 4
+const BLUR_ACROSS = 90
+const DENSITY_PEAK = '#b9dcff' // the ramp runs from the map's blue to this at the densest point
+
+const hexRgb = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16))
+
+/** Three box-blur passes each way, in place: radius r cells. */
+function blur(values: Float32Array, cols: number, rows: number, r: number) {
+  const line = new Float32Array(Math.max(cols, rows))
+  const pass = (count: number, length: number, at: (a: number, b: number) => number) => {
+    for (let a = 0; a < count; a++) {
+      for (let b = 0; b < length; b++) {
+        line[b] = values[at(a, b)]
+      }
+      let sum = 0
+      for (let b = -r; b < length + r; b++) {
+        sum += (line[b + r] ?? 0) - (line[b - r - 1] ?? 0)
+        if (b >= 0 && b < length) {
+          values[at(a, b)] = sum / (2 * r + 1)
+        }
+      }
+    }
+  }
+  for (let k = 0; k < 3; k++) {
+    pass(rows, cols, (y, x) => y * cols + x)
+    pass(cols, rows, (x, y) => y * cols + x)
+  }
+}
 
 export function DemandMap({ points, owned, onSelect }: Props) {
   const { t, i18n } = useTranslation('common/sets')
@@ -185,32 +212,47 @@ export function DemandMap({ points, owned, onSelect }: Props) {
     ctx.rect(MARGIN.left, MARGIN.top, pw, ph)
     ctx.clip()
     if (dense) {
-      // counts per screen cell, rest and highlighted apart; alpha follows log count, so a lone card still shows
-      const cell = Math.max(8, pw / CELLS_ACROSS)
-      const cols = Math.ceil(pw / cell)
-      const rows = Math.ceil(ph / cell)
-      const rest = new Uint16Array(cols * rows)
-      const high = new Uint16Array(cols * rows)
+      // a smooth density: counts on a fine grid, blurred, coloured per grid cell and scaled up with smoothing
+      const cols = Math.ceil(pw / GRID)
+      const rows = Math.ceil(ph / GRID)
+      const rest = new Float32Array(cols * rows)
+      const high = new Float32Array(cols * rows)
       for (const m of marks) {
         const [x, y] = [sx(m.lx), sy(m.ly)]
         if (!inPlot(x, y)) {
           continue
         }
-        const i = Math.min(rows - 1, Math.floor((y - MARGIN.top) / cell)) * cols + Math.min(cols - 1, Math.floor((x - MARGIN.left) / cell))
+        const i = Math.min(rows - 1, Math.floor((y - MARGIN.top) / GRID)) * cols + Math.min(cols - 1, Math.floor((x - MARGIN.left) / GRID))
         ;(m.high && !plain ? high : rest)[i]++
       }
-      const peak = Math.log1p(Math.max(...rest, ...high, 1))
-      const paint = (counts: Uint16Array, color: string) => {
-        ctx.fillStyle = color
-        counts.forEach((c, i) => {
-          if (c > 0) {
-            ctx.globalAlpha = 0.15 + 0.8 * (Math.log1p(c) / peak)
-            ctx.fillRect(MARGIN.left + (i % cols) * cell, MARGIN.top + Math.floor(i / cols) * cell, cell - 1, cell - 1)
-          }
-        })
+      const r = Math.max(1, Math.round(pw / BLUR_ACROSS / GRID))
+      blur(rest, cols, rows, r)
+      blur(high, cols, rows, r)
+      let peak = 0
+      for (let i = 0; i < rest.length; i++) {
+        peak = Math.max(peak, rest[i] + high[i])
       }
-      paint(rest, plain ? COLORS.high : '#8a8a8a')
-      paint(high, COLORS.high)
+      const image = new ImageData(cols, rows)
+      const [lo, hi, grey] = [hexRgb(COLORS.high), hexRgb(DENSITY_PEAK), hexRgb('#8a8a8a')]
+      for (let i = 0; i < rest.length; i++) {
+        // square root lifts the sparse edges; alpha fades in from nothing, so the outline is soft rather than a cut-off step
+        const vr = Math.sqrt(rest[i] / peak)
+        const vh = Math.sqrt(high[i] / peak)
+        const v = Math.max(vr, vh)
+        if (v < 0.02) {
+          continue
+        }
+        // plain: one blue ramp, brighter where denser. Highlight: the group in blue over the rest in grey
+        const base = plain ? lo.map((c, k) => c + (hi[k] - c) * v) : vh >= vr ? lo.map((c, k) => c + (hi[k] - c) * vh) : grey
+        image.data.set([...base, Math.round(255 * Math.min(1, v * 1.5))], i * 4)
+      }
+      const grid = document.createElement('canvas')
+      grid.width = cols
+      grid.height = rows
+      grid.getContext('2d')?.putImageData(image, 0, 0)
+      ctx.imageSmoothingEnabled = true
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(grid, MARGIN.left, MARGIN.top, cols * GRID, rows * GRID)
       ctx.restore()
       return
     }
@@ -512,7 +554,7 @@ export function DemandMap({ points, owned, onSelect }: Props) {
               const x = sx(Math.log10(tick))
               return (
                 <g key={`x${tick}`}>
-                  <line x1={x} x2={x} y1={MARGIN.top} y2={MARGIN.top + ph} stroke="#262626" />
+                  <line x1={x} x2={x} y1={MARGIN.top} y2={MARGIN.top + ph} stroke={dense ? '#2626268c' : '#262626'} />
                   <text x={x} y={MARGIN.top + ph + 14} textAnchor="middle" className="fill-neutral-500">
                     {formatCount(tick)}
                   </text>
@@ -523,7 +565,7 @@ export function DemandMap({ points, owned, onSelect }: Props) {
               const y = sy(Math.log10(tick))
               return (
                 <g key={`y${tick}`}>
-                  <line x1={MARGIN.left} x2={MARGIN.left + pw} y1={y} y2={y} stroke="#262626" />
+                  <line x1={MARGIN.left} x2={MARGIN.left + pw} y1={y} y2={y} stroke={dense ? '#2626268c' : '#262626'} />
                   <text x={MARGIN.left - 6} y={y + 4} textAnchor="end" className="fill-neutral-500">
                     {tick}
                   </text>
