@@ -4,6 +4,8 @@
 // Most wanted tier; owned cards are filled, missing ones are rings. Tier boundaries and the average run behind the dots.
 // The dots go on a canvas like the demand map's; zoom is vertical only (the columns are categories), with the demand map's
 // gestures: ⌘/Ctrl + scroll or pinch zooms, drag pans, one finger scrolls the page. A column's header focuses that rarity.
+// Too many cards in view (tooDense) and each column is drawn as its filled outline, shaded by tier top to bottom, with only the
+// no dots; a click on the shape zooms in there.
 import { type MouseEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMediaQuery } from 'react-responsive'
@@ -12,7 +14,7 @@ import { type DemandPoint, type RankedCard, tiers } from '@/lib/rankings'
 import { getCardNameByLang } from '@/lib/utils'
 import { averageDemandRatio } from '@/lib/ValueDB'
 import { type Card, type Rarity, rarities } from '@/types'
-import { CardDetails, DEMAND_COLORS as COLORS, logDomain, slide, TAP_RADIUS, ticksFor, zoomAxis } from './demandMapShared'
+import { CardDetails, DEMAND_COLORS as COLORS, logDomain, slide, TAP_RADIUS, ticksFor, tooDense, zoomAxis } from './demandMapShared'
 
 const MARGIN = { top: 8, right: 36, bottom: 8, left: 44 }
 const HOVER_RADIUS = 10
@@ -122,6 +124,7 @@ export function RarityStrips({ entries, ranking, owned, onFocus, onSelect }: Pro
         owned: owned ? list.filter((e) => owned(e.card)).length : undefined,
         median: sorted[Math.floor(sorted.length / 2)],
         peak: Math.max(...counts),
+        shape: density.map((d) => d / peak), // the outline, 0…1 of the column's spread per bin
       }
     })
     // owned on top
@@ -142,6 +145,14 @@ export function RarityStrips({ entries, ranking, owned, onFocus, onSelect }: Pro
   // so a focused rarity stays a compact swarm instead of a sparse diamond across the whole chart
   const halves = stats.map((s) => Math.min(colW * SPREAD, (s.peak * (2 * radius + 1.5)) / 4 + 4))
   const sx = (m: Mark) => MARGIN.left + colW * (m.col + 0.5) + m.off * halves[m.col]
+  const inView = (ly: number) => ly >= view.y0 && ly <= view.y1
+  const dense = tooDense(
+    marks.reduce((n, m) => n + (inView(m.ly) ? 1 : 0), 0),
+    pw * ph,
+  )
+  // the dense view has no dots to hover, pick or label
+  const dots = dense ? [] : marks
+  const binY = (i: number) => full.y0 + ((i + 0.5) / BINS) * (full.y1 - full.y0)
   const zoomAt = (v: View, factor: number, py: number): View => {
     const [y0, y1] = zoomAxis(v.y0, v.y1, factor, lyAt(py, v), full.y0, full.y1)
     return { y0, y1 }
@@ -154,7 +165,7 @@ export function RarityStrips({ entries, ranking, owned, onFocus, onSelect }: Pro
   const nearest = (px: number, py: number, r: number) => {
     let best: Mark | undefined
     let bestDist = r ** 2
-    for (const m of marks) {
+    for (const m of dots) {
       const d = (sx(m) - px) ** 2 + (sy(m.ly) - py) ** 2
       if (d <= bestDist) {
         best = m
@@ -179,7 +190,56 @@ export function RarityStrips({ entries, ranking, owned, onFocus, onSelect }: Pro
     ctx.beginPath()
     ctx.rect(MARGIN.left, MARGIN.top, pw, ph)
     ctx.clip()
-    for (const m of marks) {
+    if (dense) {
+      // one gradient down the plot, a hard stop at each tier boundary, so a shape takes its tier colours at each height
+      const gradient = ctx.createLinearGradient(0, MARGIN.top, 0, MARGIN.top + ph)
+      const at = (ly: number) => Math.min(1, Math.max(0, (sy(ly) - MARGIN.top) / ph))
+      bands.forEach(({ tier, lo, hi }, i) => {
+        const top = i === 0 ? hi : (hi + bands[i - 1].lo) / 2
+        const bottom = i === bands.length - 1 ? lo : (lo + bands[i + 1].hi) / 2
+        gradient.addColorStop(i === 0 ? 0 : at(top), tier.color)
+        gradient.addColorStop(i === bands.length - 1 ? 1 : at(bottom), tier.color)
+      })
+      stats.forEach((s, col) => {
+        const cx = MARGIN.left + colW * (col + 0.5)
+        const w = halves[col]
+        // one outline per stretch of bins that hold cards, closed to a point half a bin past each end; empty bins (between
+        // the tails) would otherwise draw a hairline down the whole column
+        const runs: { y: number; w: number }[][] = []
+        s.shape.forEach((d, i) => {
+          if (d <= 0) {
+            return
+          }
+          if (i === 0 || s.shape[i - 1] <= 0) {
+            runs.push([{ y: sy(binY(i - 0.5)), w: 0 }])
+          }
+          const run = runs[runs.length - 1]
+          run.push({ y: sy(binY(i)), w: d * w })
+          if (i === s.shape.length - 1 || s.shape[i + 1] <= 0) {
+            run.push({ y: sy(binY(i + 0.5)), w: 0 })
+          }
+        })
+        ctx.beginPath()
+        for (const run of runs) {
+          ctx.moveTo(cx, run[0].y)
+          for (const { y, w } of run) {
+            ctx.lineTo(cx - w, y)
+          }
+          for (const { y, w } of run.toReversed()) {
+            ctx.lineTo(cx + w, y)
+          }
+          ctx.closePath()
+        }
+        ctx.globalAlpha = 0.5
+        ctx.fillStyle = gradient
+        ctx.fill()
+        ctx.globalAlpha = 0.9
+        ctx.strokeStyle = gradient
+        ctx.lineWidth = 1
+        ctx.stroke()
+      })
+    }
+    for (const m of dots) {
       const [x, y] = [sx(m), sy(m.ly)]
       if (y < MARGIN.top - 6 || y > MARGIN.top + ph + 6) {
         continue
@@ -308,7 +368,12 @@ export function RarityStrips({ entries, ranking, owned, onFocus, onSelect }: Pro
     if (g?.kind !== 'press' || g.moved) {
       return
     }
-    const m = nearest(p.x, p.y, g.touch ? TAP_RADIUS : HOVER_RADIUS)
+    const m = nearest(p.x, p.y, g.touch ? (dense ? 16 : TAP_RADIUS) : HOVER_RADIUS)
+    if (!m && dense && inPlot(p.x, p.y)) {
+      // the crowd has no single card to pick: open it up instead
+      update((v) => zoomAt(v, 2.5, p.y))
+      return
+    }
     if (g.touch) {
       setPicked(m?.entry)
     } else if (m) {
@@ -341,7 +406,7 @@ export function RarityStrips({ entries, ranking, owned, onFocus, onSelect }: Pro
   const yTicks = ticksFor(view.y0, view.y1, 6)
 
   // Names once few enough dots are in view, as on the demand map
-  const visible = width ? marks.filter((m) => inPlot(sx(m), sy(m.ly))) : []
+  const visible = width ? dots.filter((m) => inPlot(sx(m), sy(m.ly))) : []
   const labelLimit = Math.round((pw * ph) / LABEL_AREA)
   const labels: { x: number; y: number; end: boolean; name: string; key: string }[] = []
   if (visible.length <= labelLimit) {
@@ -359,7 +424,7 @@ export function RarityStrips({ entries, ranking, owned, onFocus, onSelect }: Pro
     }
   }
 
-  const ring = coarse ? marks.find((m) => m.entry === picked) : hovered
+  const ring = coarse ? dots.find((m) => m.entry === picked) : hovered
   const pickedEntry = picked && entries.includes(picked) ? picked : undefined
   const tipLeft = hovered && sx(hovered) > width - 290 ? sx(hovered) - 268 : (hovered ? sx(hovered) : 0) + 12
   const tipTop = hovered ? Math.min(Math.max(sy(hovered.ly) - 50, 0), height - 150) : 0
@@ -377,7 +442,15 @@ export function RarityStrips({ entries, ranking, owned, onFocus, onSelect }: Pro
   return (
     <section className="rounded-xl border border-neutral-800 bg-neutral-900/60 p-3">
       <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-neutral-400">
-        {owned && ownedTotal !== undefined ? (
+        {dense ? (
+          <>
+            <span className="flex items-center gap-1.5">
+              <span aria-hidden className="h-2.5 w-3 rounded-sm bg-gradient-to-b from-[#ff9f43]/60 to-[#3fd0c9]/60" />
+              {marks.length.toLocaleString()} cards{ownedTotal !== undefined && ` · ${ownedTotal.toLocaleString()} owned`}
+            </span>
+            <span className="text-neutral-300">Too many to show one by one: zoom in, tap a rarity or filter for dots.</span>
+          </>
+        ) : owned && ownedTotal !== undefined ? (
           <>
             <span className="flex items-center gap-1.5">
               <span aria-hidden className="size-2.5 rounded-full bg-neutral-300" />
@@ -424,7 +497,7 @@ export function RarityStrips({ entries, ranking, owned, onFocus, onSelect }: Pro
         ref={chartRef}
         role="img"
         aria-label={`${marks.length} cards in ${columns.length} rarity columns, placed by trade demand on a log scale and coloured by Most wanted tier.`}
-        className={`relative w-full select-none ${zoomLevel > 1.01 && !coarse ? 'cursor-grab active:cursor-grabbing' : ''} ${hovered ? 'cursor-pointer' : ''}`}
+        className={`relative w-full select-none ${zoomLevel > 1.01 && !coarse ? 'cursor-grab active:cursor-grabbing' : ''} ${hovered ? 'cursor-pointer' : dense && !coarse ? 'cursor-zoom-in' : ''}`}
         style={{ height: height || undefined, touchAction: 'pan-y' }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -580,7 +653,9 @@ export function RarityStrips({ entries, ranking, owned, onFocus, onSelect }: Pro
               </button>
             </div>
           ) : (
-            <p className="py-6 text-center text-neutral-500">Tap near a dot to see the card. Pinch with two fingers to zoom.</p>
+            <p className="py-6 text-center text-neutral-500">
+              {dense ? 'Tap a shape to zoom in there, or pinch with two fingers.' : 'Tap near a dot to see the card. Pinch with two fingers to zoom.'}
+            </p>
           )}
         </div>
       )}
@@ -589,7 +664,8 @@ export function RarityStrips({ entries, ranking, owned, onFocus, onSelect }: Pro
           ? 'Pinch with two fingers to zoom and drag with two to move; one finger scrolls the page. '
           : '⌘/Ctrl + scroll or pinch to zoom, drag to move, double-click to zoom in. '}
         Each dot is a card at its Most wanted score (wishlists per offer, adjusted for how many are listed; log scale). A column is wider where more cards share
-        a score. Tap a rarity to show only it. {coarse ? 'Tap near a dot to pick the closest card.' : 'Click a dot to open the card.'}
+        a score. With too many cards in view to tell apart, a column is drawn as that outline instead: zoom in, click the shape or filter to see every card. Tap
+        a rarity to show only it. {coarse ? 'Tap near a dot to pick the closest card.' : 'Click a dot to open the card.'}
       </p>
     </section>
   )

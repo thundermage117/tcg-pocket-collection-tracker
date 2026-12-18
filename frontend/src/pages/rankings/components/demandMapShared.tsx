@@ -82,6 +82,12 @@ export const ticksFor = (lo: number, hi: number, most: number) => {
   return ticks
 }
 
+// Level of detail. A view holding more than one card per DOT_AREA px² (~1,200 on desktop, ~200 on a phone) draws the crowd as a
+// shape (By rarity) or a heatmap (demand map) with no dots at all; zooming in or filtering brings every dot back.
+// Cards grow by ~120 an expansion, so a fixed dot budget is what keeps both charts readable as sets are added.
+export const DOT_AREA = 500
+export const tooDense = (inView: number, plotArea: number) => inView > plotArea / DOT_AREA
+
 // How far a tap may land from a dot and still pick it, in px: dense clusters are far smaller than a fingertip
 export const TAP_RADIUS = 32
 

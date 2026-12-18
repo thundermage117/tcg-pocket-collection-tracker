@@ -3,6 +3,8 @@
 // Gestures follow Google Maps' "cooperative" handling, so the chart never traps the page: one finger scrolls the page
 // and taps a card, two fingers pinch and pan. On desktop ⌘/Ctrl + scroll zooms (trackpad pinch arrives as Ctrl + wheel),
 // drag pans, shift-drag zooms to a box, and double-click zooms in.
+// Too many cards in view (tooDense) and the dots become a heatmap of square cells, the highlighted group in blue over the rest
+// in grey, and no dots; a click on the heatmap zooms in there.
 import { type MouseEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMediaQuery } from 'react-responsive'
@@ -25,6 +27,7 @@ import {
   slide,
   TAP_RADIUS,
   ticksFor,
+  tooDense,
   zoomAxis,
 } from './demandMapShared'
 
@@ -57,6 +60,10 @@ interface Props {
   owned?: (card: Card) => boolean // left out when ownership isn't shown: every dot is drawn the same
   onSelect: (card: Card) => void
 }
+
+// heatmap cells: about 70 across the plot (~16px on desktop, ~10 on a phone), so a cell gathers several cards and the shading
+// reads as density rather than as square dots
+const CELLS_ACROSS = 70
 
 export function DemandMap({ points, owned, onSelect }: Props) {
   const { t, i18n } = useTranslation('common/sets')
@@ -143,10 +150,15 @@ export function DemandMap({ points, owned, onSelect }: Props) {
   }
 
   // Nearest dot to a pixel within `radius`; a straight scan, since a few thousand distances take well under a millisecond
+  const inViewCount = marks.reduce((n, m) => n + (m.lx >= view.x0 && m.lx <= view.x1 && m.ly >= view.y0 && m.ly <= view.y1 ? 1 : 0), 0)
+  const dense = tooDense(inViewCount, pw * ph)
+  // the dense view has no dots to hover, pick or label
+  const dots = dense ? [] : marks
+
   const nearest = (px: number, py: number, radius: number) => {
     let best: Mark | undefined
     let bestDist = radius ** 2
-    for (const m of marks) {
+    for (const m of dots) {
       const d = (sx(m.lx) - px) ** 2 + (sy(m.ly) - py) ** 2
       if (d <= bestDist) {
         best = m
@@ -172,6 +184,36 @@ export function DemandMap({ points, owned, onSelect }: Props) {
     ctx.beginPath()
     ctx.rect(MARGIN.left, MARGIN.top, pw, ph)
     ctx.clip()
+    if (dense) {
+      // counts per screen cell, rest and highlighted apart; alpha follows log count, so a lone card still shows
+      const cell = Math.max(8, pw / CELLS_ACROSS)
+      const cols = Math.ceil(pw / cell)
+      const rows = Math.ceil(ph / cell)
+      const rest = new Uint16Array(cols * rows)
+      const high = new Uint16Array(cols * rows)
+      for (const m of marks) {
+        const [x, y] = [sx(m.lx), sy(m.ly)]
+        if (!inPlot(x, y)) {
+          continue
+        }
+        const i = Math.min(rows - 1, Math.floor((y - MARGIN.top) / cell)) * cols + Math.min(cols - 1, Math.floor((x - MARGIN.left) / cell))
+        ;(m.high && !plain ? high : rest)[i]++
+      }
+      const peak = Math.log1p(Math.max(...rest, ...high, 1))
+      const paint = (counts: Uint16Array, color: string) => {
+        ctx.fillStyle = color
+        counts.forEach((c, i) => {
+          if (c > 0) {
+            ctx.globalAlpha = 0.15 + 0.8 * (Math.log1p(c) / peak)
+            ctx.fillRect(MARGIN.left + (i % cols) * cell, MARGIN.top + Math.floor(i / cols) * cell, cell - 1, cell - 1)
+          }
+        })
+      }
+      paint(rest, plain ? COLORS.high : '#8a8a8a')
+      paint(high, COLORS.high)
+      ctx.restore()
+      return
+    }
     // a 1px surface ring keeps overlapping dots apart
     ctx.strokeStyle = COLORS.surface
     ctx.lineWidth = 1
@@ -313,7 +355,12 @@ export function DemandMap({ points, owned, onSelect }: Props) {
       return
     }
     if (!g.moved) {
-      const m = nearest(p.x, p.y, g.touch ? TAP_RADIUS : HOVER_RADIUS)
+      const m = nearest(p.x, p.y, g.touch ? (dense ? 16 : TAP_RADIUS) : HOVER_RADIUS)
+      if (!m && dense && inPlot(p.x, p.y)) {
+        // the crowd has no single card to pick: open it up instead
+        update((v) => zoomAt(v, 2.5, p.x, p.y))
+        return
+      }
       if (g.touch) {
         setPicked(m?.point)
       } else if (m) {
@@ -361,7 +408,7 @@ export function DemandMap({ points, owned, onSelect }: Props) {
 
   // Card names once few enough dots are in view for the plot's size, highlighted first; a name that would overlap one already placed is
   // skipped. Width is estimated from the length, which is close enough at 10px.
-  const visible = width ? marks.filter((m) => inPlot(sx(m.lx), sy(m.ly))) : []
+  const visible = width ? dots.filter((m) => inPlot(sx(m.lx), sy(m.ly))) : []
   const labels: { x: number; y: number; end: boolean; name: string; key: string }[] = []
   const labelLimit = Math.round((pw * ph) / LABEL_AREA)
   if (visible.length <= labelLimit) {
@@ -379,7 +426,7 @@ export function DemandMap({ points, owned, onSelect }: Props) {
     }
   }
 
-  const ring = coarse ? marks.find((m) => m.point === picked) : hovered
+  const ring = coarse ? dots.find((m) => m.point === picked) : hovered
   const pickedPoint = picked && points.includes(picked) ? picked : undefined
   const tipLeft = hovered && sx(hovered.lx) > width - 290 ? sx(hovered.lx) - 268 : (hovered ? sx(hovered.lx) : 0) + 12
   const tipTop = hovered ? Math.min(Math.max(sy(hovered.ly) - 50, 0), height - 130) : 0
@@ -433,6 +480,7 @@ export function DemandMap({ points, owned, onSelect }: Props) {
         ) : (
           <span>{points.length.toLocaleString()} cards</span>
         )}
+        {dense && <span className="text-neutral-300">Shaded: too many cards to show one by one. Zoom in or filter for dots.</span>}
         <span className="flex items-center gap-1.5">
           <span aria-hidden className="w-4 border-t border-dashed border-neutral-400" />
           Average: {ratio.toFixed(2)} wishlists per offer
@@ -448,7 +496,7 @@ export function DemandMap({ points, owned, onSelect }: Props) {
         ref={chartRef}
         role="img"
         aria-label={`Scatter of ${points.length} cards, wishlists per offer against total listings on log scales. Cards above the dashed line are more wanted than average.`}
-        className={`relative w-full select-none ${zoomLevel > 1.01 && !coarse ? 'cursor-grab active:cursor-grabbing' : ''} ${hovered ? 'cursor-pointer' : ''}`}
+        className={`relative w-full select-none ${zoomLevel > 1.01 && !coarse ? 'cursor-grab active:cursor-grabbing' : ''} ${hovered ? 'cursor-pointer' : dense && !coarse ? 'cursor-zoom-in' : ''}`}
         style={{ height: height || undefined, touchAction: 'pan-y' }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -591,7 +639,9 @@ export function DemandMap({ points, owned, onSelect }: Props) {
               </button>
             </div>
           ) : (
-            <p className="py-6 text-center text-neutral-500">Tap near a dot to see the card. Pinch with two fingers to zoom.</p>
+            <p className="py-6 text-center text-neutral-500">
+              {dense ? 'Tap the shading to zoom in there, or pinch with two fingers.' : 'Tap near a dot to see the card. Pinch with two fingers to zoom.'}
+            </p>
           )}
         </div>
       )}
@@ -599,9 +649,10 @@ export function DemandMap({ points, owned, onSelect }: Props) {
         {coarse
           ? 'Pinch with two fingers to zoom and drag with two to move; one finger scrolls the page. '
           : '⌘/Ctrl + scroll or pinch to zoom, drag to move, shift-drag to zoom to a box, double-click to zoom in. '}
-        Names appear once you zoom in far enough ({labelLimit} or fewer cards in view). Log scales; height is (wishlists + 1) / (offers + 1). Cards with no
-        listings at all are left out. {coarse ? 'Tap near a dot to pick the closest card.' : 'Click a dot to open the card.'} The Most wanted tab lists the same
-        cards ranked.
+        With too many cards in view to tell apart, they're drawn as shading (darker where more cards sit): zoom in, click the shading or filter to see every
+        card. Names appear once you zoom in far enough ({labelLimit} or fewer cards in view). Log scales; height is (wishlists + 1) / (offers + 1). Cards with
+        no listings at all are left out. {coarse ? 'Tap near a dot to pick the closest card.' : 'Click a dot to open the card.'} The Most wanted tab lists the
+        same cards ranked.
       </p>
     </section>
   )
