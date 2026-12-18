@@ -21,6 +21,7 @@ const pinned: Partial<Record<string, { card: string; shiny?: boolean }>> = {
   pulsingaurapack: { card: 'Mega Lucario ex' },
   paradoxdrivepack: { card: 'Miraidon ex' },
   ruleroftheskiespack: { card: 'Mega Rayquaza ex' },
+  legendofthesilveroceanpack: { card: 'Lugia ex' },
 }
 
 // Pack names are "<pokemon>pack" (mewtwopack, megagardevoirpack), so the cover is that Pokémon's showiest card in the
