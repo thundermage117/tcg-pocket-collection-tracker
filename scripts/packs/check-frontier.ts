@@ -29,7 +29,7 @@ const [
   { allCards, expansions, getCardByInternalId },
   { getCardValue },
   { getPackFrontier, markPackFrontier, recommendFrontierPack, withFrontierTradePotential },
-  { getTradePotential, marginalTrades },
+  { getTradePotential, marginalTrades, lostTrades, planAltTrades },
   { tierWeight },
   { tierFor },
   { pullRate },
@@ -341,8 +341,20 @@ function bruteTradeValue(spares: Spare[], needs: Need[]) {
 
 function checkMarket(spares: Spare[], needs: Need[]) {
   const before = bruteTradeValue(spares, needs)
+  const costs = lostTrades(spares, needs)
   const margins = marginalTrades(spares, needs)
   for (const [i, spare] of spares.entries()) {
+    if (spare.capacity > 0) {
+      const afterRemoval = bruteTradeValue(
+        spares.map((s, j) => (i === j ? { ...s, capacity: s.capacity - 1 } : s)),
+        needs,
+      )
+      const lost = costs.get(i)
+      assert.equal(lost ? needs[lost.target].weight : 0, before - afterRemoval)
+      if (lost) {
+        assert.ok(Math.abs(needs[lost.partner].score - spare.score) <= FAIR_BAND)
+      }
+    }
     const margin = margins.get(i)
     const after = bruteTradeValue(
       spares.map((other, j) => (i === j ? { ...other, capacity: other.capacity + 1 } : other)),
@@ -415,3 +427,23 @@ checkFrontier(combined)
 console.log(
   `Checked ${allCards.length} card prints, ${cards.length} identities, ${combined.length} packs and ${scored.values.size} additional spare opportunities`,
 )
+
+const jolteon = chooseCard((c) => c.card_id === 'B1-276', 'rainbow Jolteon ex')
+const altStock = collectionFor([unfairOffer], 1)
+const spares = collectionFor([jolteon], 2)
+const [first, second] = planAltTrades(spares, [], altStock, [unfairOffer, offer])
+assert.equal(first.back?.internal_id, jolteon.internal_id)
+assert.ok(first.loss)
+assert.notEqual(first.loss.target.internal_id, unfairOffer.internal_id)
+assert.equal(second.back, undefined)
+assert.equal(spares.get(jolteon.internal_id)?.amount_owned, 2)
+assert.equal(planAltTrades(spares, [policy('☆☆', 2, 1)], altStock, [unfairOffer])[0].back, undefined)
+const mixedPlan = measure('Alt trade plan', () =>
+  planAltTrades(
+    midMain,
+    [],
+    midAlt,
+    cards.filter((c) => c.rarity === '☆☆' && midAlt.has(c.internal_id) && !midMain.has(c.internal_id)),
+  ),
+)
+console.log('Alt swap checks passed', mixedPlan.length, 'rows')
