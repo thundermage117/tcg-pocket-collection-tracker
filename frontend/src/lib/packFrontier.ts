@@ -156,11 +156,8 @@ export function getPackFrontier(collection: Collection | undefined, options: Fro
 }
 
 /** Minimize the largest weighted shortfall from the two best scores, on the frontier's own axis ranges. */
-export function recommendFrontierPack<T extends FrontierPoint & { efficient: boolean }>(packs: readonly T[], chase: number): T | undefined {
+export function frontierChoices<T extends FrontierPoint & { efficient: boolean }>(packs: readonly T[], chase: number) {
   const efficient = packs.filter((pack) => pack.efficient)
-  if (efficient.length === 0) {
-    return undefined
-  }
   const x = efficient.map(({ expectedNew }) => expectedNew)
   const y = efficient.map(({ value }) => value)
   const xMax = Math.max(...x)
@@ -168,19 +165,15 @@ export function recommendFrontierPack<T extends FrontierPoint & { efficient: boo
   const xRange = xMax - Math.min(...x) || 1
   const yRange = yMax - Math.min(...y) || 1
   const chaseWeight = Math.max(0, Math.min(1, chase))
-  let best = efficient[0]
-  let bestDistance = Number.POSITIVE_INFINITY
-  let bestSum = Number.POSITIVE_INFINITY
-  for (const pack of efficient) {
-    const completionLoss = ((xMax - pack.expectedNew) / xRange) * (1 - chaseWeight)
-    const chaseLoss = ((yMax - pack.value) / yRange) * chaseWeight
-    const distance = Math.max(completionLoss, chaseLoss)
-    const sum = completionLoss + chaseLoss
-    if (distance < bestDistance || (distance === bestDistance && sum < bestSum)) {
-      best = pack
-      bestDistance = distance
-      bestSum = sum
-    }
-  }
-  return best
+  return efficient
+    .map((pack) => {
+      const completionLoss = ((xMax - pack.expectedNew) / xRange) * (1 - chaseWeight)
+      const chaseLoss = ((yMax - pack.value) / yRange) * chaseWeight
+      return { pack, distance: Math.max(completionLoss, chaseLoss), sum: completionLoss + chaseLoss }
+    })
+    .sort((a, b) => a.distance - b.distance || a.sum - b.sum)
+}
+
+export function recommendFrontierPack<T extends FrontierPoint & { efficient: boolean }>(packs: readonly T[], chase: number): T | undefined {
+  return frontierChoices(packs, chase)[0]?.pack
 }

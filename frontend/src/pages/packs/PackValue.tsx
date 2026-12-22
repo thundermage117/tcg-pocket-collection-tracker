@@ -3,8 +3,10 @@
 // Weighted tiers, that weighs each card by its tier instead (?rank=value). Each pack leads with the number it's ranked by.
 
 import { useQuery } from '@tanstack/react-query'
+import { ChartScatter, ListOrdered } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
+import { TabsFilter } from '@/components/Filters'
 import { Skeleton, SkeletonGrid } from '@/components/Skeleton'
 import { ValueDataAge } from '@/components/ValueDataAge'
 import { useUrlFilters } from '@/hooks/useUrlFilters'
@@ -21,6 +23,7 @@ import { PackFinishChart } from './components/PackFinishChart'
 import { PackOdds } from './components/PackOdds'
 import { PackSummary } from './components/PackSummary'
 import { packFinish } from './finish'
+import { PackFrontier } from './PackFrontier'
 import {
   chaseTiers,
   describeTarget,
@@ -40,6 +43,39 @@ import {
 } from './types'
 
 export default function PackValue() {
+  const { get, update } = useUrlFilters('packs-view')
+  const frontier = get('view') === 'frontier'
+  return (
+    <main className="mx-auto max-w-6xl px-4">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-semibold sm:text-3xl">Best packs</h1>
+        <TabsFilter
+          options={['list', 'frontier'] as const}
+          value={frontier ? 'frontier' : 'list'}
+          show={(view) => (
+            <span className="flex items-center gap-1.5">
+              {view === 'list' ? (
+                <>
+                  <ListOrdered className="size-4" />
+                  List
+                </>
+              ) : (
+                <>
+                  <ChartScatter className="size-4 text-cyan-300" />
+                  Frontier
+                </>
+              )}
+            </span>
+          )}
+          onChange={(view) => update({ view: view === 'frontier' ? view : undefined })}
+        />
+      </header>
+      {frontier ? <PackFrontier /> : <PackList />}
+    </main>
+  )
+}
+
+function PackList() {
   const { data: user, isLoading: userLoading } = useQuery(userQuery)
   const { isLoading: accountLoading } = useAccount()
   const { data: collection, isLoading: collectionLoading } = useMainWithAlt()
@@ -118,9 +154,8 @@ export default function PackValue() {
   // against the best pack on show; scores start at zero so "twice as likely" looks twice as long
   const range: Range = { min: 0, max: Math.max(0, ...packs.map(score)) }
   return (
-    <main className={cn('mx-auto max-w-6xl px-4', vs.length > 0 ? 'pb-36' : 'pb-12')}>
+    <div className={cn(vs.length > 0 ? 'pb-36' : 'pb-12')}>
       <header className="mb-5">
-        <h1 className="text-2xl font-semibold sm:text-3xl">Best packs</h1>
         {/* the question the page answers, in the words of the current filters; the details live in "How this works" */}
         <p className="mt-1 text-sm text-neutral-400">
           {completion ? (
@@ -278,7 +313,7 @@ export default function PackValue() {
         </dl>
       </details>
       <PackCompare ids={vs} onRemove={(id) => setVs(vs.filter((x) => x !== id))} onClear={() => setVs([])} />
-    </main>
+    </div>
   )
 }
 
