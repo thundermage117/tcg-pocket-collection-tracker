@@ -10,6 +10,7 @@ import { ValueDataAge } from '@/components/ValueDataAge'
 import { useUndoTransferToast } from '@/hooks/useUndoToast'
 import { getCardById, getCardByInternalId, getExpansionById } from '@/lib/CardsDB'
 import { getLocalizedImagePath } from '@/lib/imageLocales'
+import { altTradeCosts, reserveFor } from '@/lib/packTrade'
 import { bestAsks, type CardScore, duplicateShinedust, judgeTrade, PACK_POINTS_PER_PACK, packPointCost, shareLabel, shinedustCost } from '@/lib/tradeFairness'
 import { cn, getCardNameByLang, getExtraCards, getWantedCards } from '@/lib/utils'
 import { valueSortKey } from '@/lib/ValueDB'
@@ -115,6 +116,13 @@ export default function TradeCheck() {
     return card && isTradable(card) ? card : undefined
   }
   const give = fromParam('give')
+  const loss = useMemo(
+    () =>
+      isAlt && give && mainAccount && mainCollection && altCollection
+        ? altTradeCosts(mainCollection, mainAccount.trade_rarity_settings, altCollection, give.rarity).get(give.internal_id)
+        : undefined,
+    [isAlt, give, mainAccount, mainCollection, altCollection],
+  )
   const getCandidate = fromParam('get')
   const get = getCandidate && give && getCandidate.rarity !== give.rarity ? undefined : getCandidate
   const [active, setActive] = useState<Side | undefined>(give ? (get ? undefined : 'get') : 'give')
@@ -147,13 +155,28 @@ export default function TradeCheck() {
   const keepByRarity = useMemo(() => Object.fromEntries((account?.trade_rarity_settings ?? []).map((s) => [s.rarity, s.to_keep])), [account])
   const holding = (card: Card) => {
     const row = collection?.get(card.internal_id)
-    return { owned: row?.amount_owned ?? 0, keep: row?.amount_wanted ?? keepByRarity[card.rarity] ?? defaultRaritySettings.to_keep }
+    return {
+      owned: row?.amount_owned ?? 0,
+      keep: isAlt
+        ? reserveFor(row?.amount_wanted, account?.trade_rarity_settings.find((s) => s.rarity === card.rarity) ?? defaultRaritySettings)
+        : (row?.amount_wanted ?? keepByRarity[card.rarity] ?? defaultRaritySettings.to_keep),
+    }
   }
 
   const lists = useMemo(() => {
     const toCards = (ids: number[] | undefined) => (ids ?? []).flatMap((id) => getCardByInternalId(id) ?? []).filter(isTradable)
-    return { ft: toCards(trading?.extra), lf: toCards(trading?.wanted) }
-  }, [trading])
+    const ft = toCards(trading?.extra).filter((card) => {
+      if (!isAlt) {
+        return true
+      }
+      const row = mainCollection?.get(card.internal_id)
+      return (
+        row &&
+        row.amount_owned > reserveFor(row.amount_wanted, mainAccount?.trade_rarity_settings.find((s) => s.rarity === card.rarity) ?? defaultRaritySettings)
+      )
+    })
+    return { ft, lf: toCards(trading?.wanted) }
+  }, [trading, isAlt, mainCollection, mainAccount])
 
   const allItems: PickItem[] = useMemo(() => tradableCards.map((card) => ({ card })), [])
   const loggedIn = !!account
@@ -356,6 +379,15 @@ export default function TradeCheck() {
       <div className="flex flex-col gap-5">
         {verdict && giveScore && getScore && <TradeVerdict verdict={verdict} give={giveScore} get={getScore} context={context} />}
 
+        {isAlt && loss && give && get && (
+          <div className="rounded-lg border border-amber-400/25 bg-amber-400/5 p-3 text-sm text-amber-200">
+            Sending {getCardNameByLang(give, i18n.language)} to the alt could cost main a chance at {getCardNameByLang(loss.target, i18n.language)}. This
+            estimate uses your current spares and assumes a willing partner.{' '}
+            <Link className="underline underline-offset-2" to={`/trade/check?give=${give.card_id}&get=${loss.partner.card_id}`}>
+              Check outside swap for {getCardNameByLang(loss.partner, i18n.language)}
+            </Link>
+          </div>
+        )}
         {isAlt && (
           <div className="flex flex-wrap items-center gap-3">
             <Button disabled={!!blocker || transfer.isPending} onClick={finalize}>

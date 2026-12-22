@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { CardThumb } from '@/components/CardThumb'
 import { CardGridSkeleton, SkeletonGrid } from '@/components/Skeleton'
+import { TierChip } from '@/components/TierChip'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { useUndoTransferToast } from '@/hooks/useUndoToast'
@@ -24,18 +25,17 @@ import {
   type UnlockProgress,
   unlockProgress,
 } from '@/lib/altSupport'
-import { getCardByInternalId } from '@/lib/CardsDB'
 import { getLocalizedImagePath } from '@/lib/imageLocales'
+import { planAltTrades } from '@/lib/packTrade'
 import { shinedustCost } from '@/lib/tradeFairness'
 import { getCardNameByLang } from '@/lib/utils'
-import { valueSortKey } from '@/lib/ValueDB'
-import { oneIn } from '@/pages/packs/types'
+import { cardTier, oneIn } from '@/pages/packs/types'
 import { useLoginDialog } from '@/services/auth/useAuth'
 import { useSelectedCard } from '@/services/collection/useCollection'
 import type { Profile } from '@/services/profile/useProfile'
 import { setActiveProfile, useProfileAccount } from '@/services/profile/useProfile'
 import { useProfileCollection, useTransferCards } from '@/services/profile/useProfileCollection'
-import { type Card, type Collection, defaultRaritySettings, type TradableRarity } from '@/types'
+import type { Card, Collection, TradableRarity } from '@/types'
 import { AltPackNote, AltPackPick } from './AltPackPick'
 
 const PREVIEW = 16
@@ -257,28 +257,7 @@ export default function AltHelper() {
     const altCanGive = (c: Card) => canMoveToMain(c) && (alt.get(c.internal_id)?.amount_owned ?? 0) > 0
     const toAltIds = new Set(toAlt.map((c) => c.internal_id))
 
-    // For each trade, the card main sends back: its least valuable spare of that rarity, or with no spare left its least
-    // valuable card of that rarity at all. Each copy is promised to one trade only.
-    const keep = Object.fromEntries(settings.map((s) => [s.rarity, s.to_keep]))
-    const tradeRarities = new Set(cover.trade.map((c) => c.rarity))
-    const owned = [...main]
-      .filter(([, row]) => row.amount_owned > 0)
-      .flatMap(([id, row]) => {
-        const card = getCardByInternalId(id)
-        return card && canMoveToMain(card) && tradeRarities.has(card.rarity)
-          ? [{ card, left: row.amount_owned, spare: row.amount_owned - (row.amount_wanted ?? keep[card.rarity] ?? defaultRaritySettings.to_keep) }]
-          : []
-      })
-      .sort((a, b) => valueSortKey(a.card.card_id) - valueSortKey(b.card.card_id))
-    const trades = cover.trade.map((card) => {
-      const fits = (o: (typeof owned)[number]) => o.card.rarity === card.rarity && o.card.internal_id !== card.internal_id && o.left > 0
-      const pick = owned.find((o) => fits(o) && o.spare > 0) ?? owned.find(fits)
-      if (pick) {
-        pick.left--
-        pick.spare--
-      }
-      return { card, back: pick?.card, spare: pick ? pick.spare >= 0 : false, leaves: pick?.left ?? 0 }
-    })
+    const trades = planAltTrades(main, settings, alt, cover.trade)
 
     return {
       cover,
@@ -428,39 +407,58 @@ export default function AltHelper() {
           <Section
             icon={<Repeat className="size-5 text-sky-400" />}
             title="Trade to main"
-            note="Tap a trade to check it and finalize. Main sends back its least valuable spare of that rarity, or its least valuable card of that rarity if it has no spare. Both accounts pay Shinedust, so only for cards main needs."
+            note="Main offers the spare that gives up the least outside trade value, in order down the list. Tap a swap to review it. Outside matches are possibilities based on demand and votes."
           >
             {data.trades.length === 0 ? (
               <p className="py-6 text-center text-neutral-500">The alt has no ☆-and-up cards that main needs.</p>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {data.trades.map(({ card, back, spare, leaves }) => (
-                  <Link
-                    key={card.internal_id}
-                    to={`/trade/check?${new URLSearchParams({ ...(back && { give: back.card_id }), get: card.card_id, alt: '1' })}`}
-                    className="flex items-center gap-3 rounded-xl border border-neutral-800 bg-neutral-900/60 p-2 transition-colors hover:border-neutral-600 hover:bg-neutral-800/60"
-                  >
-                    <TradeImage card={card} badge={countsForUnlock(main as Collection, card) && <UnlockBadge />} />
-                    <ArrowRight className="size-4 shrink-0 rotate-180 text-neutral-500" aria-label="for" />
-                    {back ? (
-                      <TradeImage card={back} />
-                    ) : (
-                      <div className="flex aspect-[367/512] w-16 shrink-0 items-center justify-center rounded-md border border-dashed border-neutral-700 text-center text-[11px] text-neutral-400">
-                        no spare
-                      </div>
-                    )}
-                    <div className="flex min-w-0 grow flex-col gap-1.5 text-sm">
-                      <span className="truncate font-medium">
-                        {name(card)} <span className="text-neutral-400">{card.rarity}</span>
-                      </span>
-                      <span className="truncate text-xs text-neutral-400">{back ? `main gives ${name(back)}` : `main has no ${card.rarity} to send back`}</span>
-                      {back && !spare && <span className="truncate text-xs text-amber-400">not a spare: leaves {leaves}</span>}
-                      <span className="text-xs text-neutral-500 tabular-nums">
-                        {shinedustCost[card.rarity as TradableRarity]?.toLocaleString()} Shinedust per account
-                      </span>
-                    </div>
-                  </Link>
-                ))}
+                {data.trades.map(({ card, back, loss, uncertain }) => {
+                  const tier = loss && cardTier(loss.target)
+                  return (
+                    <article key={card.internal_id} className="min-w-0 overflow-hidden rounded-xl border border-neutral-800 bg-neutral-900/60">
+                      <Link
+                        to={`/trade/check?${new URLSearchParams({ ...(back && { give: back.card_id }), get: card.card_id, alt: '1' })}`}
+                        className="flex items-center gap-3 p-2 transition-colors hover:bg-neutral-800/60"
+                      >
+                        <TradeImage card={card} badge={countsForUnlock(main as Collection, card) && <UnlockBadge />} />
+                        <ArrowRight className="size-4 shrink-0 rotate-180 text-neutral-500" aria-label="for" />
+                        {back ? (
+                          <TradeImage card={back} />
+                        ) : (
+                          <div className="flex aspect-[367/512] w-16 shrink-0 items-center justify-center rounded-md border border-dashed border-neutral-700 text-center text-[11px] text-neutral-400">
+                            no spare
+                          </div>
+                        )}
+                        <div className="flex min-w-0 grow flex-col gap-1.5 text-sm">
+                          <span className="truncate font-medium">
+                            {name(card)} <span className="text-neutral-400">{card.rarity}</span>
+                          </span>
+                          <span className="text-xs text-neutral-400">{back ? `main gives ${name(back)}` : `No spare left · choose manually`}</span>
+                          {uncertain && <span className="text-xs text-amber-300">Limited market data</span>}
+                          {back && !loss && !uncertain && <span className="text-xs text-teal-300">Outside options covered</span>}
+                          <span className="text-xs text-neutral-500 tabular-nums">
+                            {shinedustCost[card.rarity as TradableRarity]?.toLocaleString()} Shinedust per account
+                          </span>
+                        </div>
+                      </Link>
+                      {loss && back && (
+                        <div className="border-t border-amber-400/15 bg-amber-400/5 px-3 py-2 text-xs text-amber-200">
+                          <p>
+                            Could cost main {name(loss.target)} {tier && <TierChip tier={tier} />}
+                          </p>
+                          <Link
+                            className="mt-1 block text-neutral-300 underline underline-offset-2 hover:text-white"
+                            to={`/trade/check?give=${back.card_id}&get=${loss.partner.card_id}`}
+                          >
+                            Check outside swap · {name(back)} → {name(loss.partner)}
+                          </Link>
+                          {loss.target !== loss.partner && <p className="mt-1 text-neutral-400">This swap frees another spare for {name(loss.target)}.</p>}
+                        </div>
+                      )}
+                    </article>
+                  )
+                })}
               </div>
             )}
           </Section>
