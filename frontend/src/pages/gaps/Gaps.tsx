@@ -39,6 +39,7 @@ function Gaps() {
   const rarityParam = get('rarity')
   const rarity = useMemo(() => (rarityParam?.split(',') ?? []).filter((r): r is Rarity => (rarities as readonly string[]).includes(r)), [rarityParam])
   const pack = get('pack')
+  const dex = get('dex') === '1'
 
   // Cards marked on this visit, with the card dex flag each had before, which the undo puts back
   const [marked, setMarked] = useState<ReadonlyMap<number, boolean>>(new Map())
@@ -55,7 +56,7 @@ function Gaps() {
           (rarity.length === 0 || rarity.includes(c.rarity)) &&
           (!pack || c.pack === pack || c.pack === 'everypack') &&
           // a card marked on this visit is owned now, and stays where it was
-          ((collection?.get(c.internal_id)?.amount_owned ?? 0) === 0 || marked.has(c.internal_id)),
+          (((collection?.get(c.internal_id)?.amount_owned ?? 0) === 0 && (!dex || !collection?.get(c.internal_id)?.collected)) || marked.has(c.internal_id)),
       )
       const packs = expansion.packs.filter((p) => p.name !== 'everypack')
       if (packs.length < 2) {
@@ -68,7 +69,7 @@ function Gaps() {
       result.push({ key: `${expansion.id}-every`, expansion, cards: cards.filter((c) => !packs.some((p) => p.name === c.pack)) })
     }
     return result.filter((g) => g.cards.length > 0)
-  }, [collection, set, rarity, pack, marked])
+  }, [collection, set, rarity, pack, marked, dex])
 
   const stillMissing = (cards: Card[]) => cards.filter((c) => !marked.has(c.internal_id)).length
   const left = groups.reduce((n, g) => n + stillMissing(g.cards), 0)
@@ -112,7 +113,8 @@ function Gaps() {
         <p className="mt-1 text-neutral-400 text-sm">
           Tap a card you got. Tap it again if that was a mistake.{' '}
           <span className="text-neutral-200 tabular-nums">
-            {left} missing{pack ? ` in ${t(pack, { ns: 'common/packs' })}` : ''}
+            {left} {dex ? 'never collected' : 'missing'}
+            {pack ? ` in ${t(pack, { ns: 'common/packs' })}` : ''}
           </span>
         </p>
       </header>

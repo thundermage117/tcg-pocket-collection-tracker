@@ -12,6 +12,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { AlertTitle } from '@/components/ui/alert.tsx'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { Switch } from '@/components/ui/switch'
 import { useUrlFilters } from '@/hooks/useUrlFilters'
 import { getFilteredCards } from '@/lib/filters'
 import { getBoosterValues } from '@/lib/packValue'
@@ -27,7 +28,7 @@ import { useMainWithAlt } from '@/services/profile/useProfileCollection'
 import { type Card, type CollectionRow, type Rarity, rarities } from '@/types'
 
 function Overview() {
-  const { data: ownedCards = new Map<number, CollectionRow>(), isLoading, covered } = useMainWithAlt()
+  const { data: planningCards = new Map<number, CollectionRow>(), isLoading, covered } = useMainWithAlt()
   const countAlt = useCountAlt()
   const isPhone = useMediaQuery({ query: '(max-width: 639px)' }) // below tailwind "sm"
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -35,8 +36,21 @@ function Overview() {
   const { t } = useTranslation(['pages/overview', 'filters', 'common/sets', 'common/packs', 'expansion-overview'])
 
   // personal fork: filters live in the URL (?rarity=☆☆&deck=1&value=top&cells=left) and are remembered for the next visit.
-  // No copies filter: a card counts as collected with one copy.
-  const { get, update } = useUrlFilters('overview-view', ['rarity', 'deck', 'value', 'cells'])
+  // Keep one copy as the default. In Card Dex mode, count previous registrations even after trading away the last copy.
+  const { get, update } = useUrlFilters('overview-view', ['rarity', 'deck', 'value', 'cells', 'dex'])
+  const dex = get('dex') === '1'
+  const ownedCards = useMemo(() => {
+    if (!dex) {
+      return planningCards
+    }
+    const registered = new Map(planningCards)
+    for (const [id, row] of planningCards) {
+      if (row.collected && row.amount_owned === 0) {
+        registered.set(id, { ...row, amount_owned: 1 })
+      }
+    }
+    return registered
+  }, [planningCards, dex])
   const rarityParam = get('rarity')
   const deckbuildingMode = get('deck') === '1'
   const value = valueOptions.find((v) => v === get('value')) ?? 'all'
@@ -79,6 +93,10 @@ function Overview() {
   const toggles = (
     <>
       <CountAltSwitch id="overview-count-alt" />
+      <label htmlFor="overview-dex" className="flex cursor-pointer items-center gap-2 text-sm text-neutral-300">
+        <Switch id="overview-dex" checked={dex} onCheckedChange={(on) => update({ dex: on ? '1' : undefined })} />
+        Count traded-away cards
+      </label>
       <DeckbuildingFilter
         deckbuildingMode={filters.deckbuildingMode}
         setDeckbuildingMode={(deckbuildingMode) => update({ deck: deckbuildingMode ? '1' : undefined })}
@@ -86,7 +104,7 @@ function Overview() {
     </>
   )
   // how many of them are on, for the phone button's badge (the alt switch only shows when the alt covers something)
-  const togglesOn = Number(filters.deckbuildingMode) + Number(countAlt && covered > 0)
+  const togglesOn = Number(dex) + Number(filters.deckbuildingMode) + Number(countAlt && covered > 0)
 
   if (isLoading) {
     // Personal fork: the page's shape (filters, the three tiles, the heatmap) instead of a spinner
@@ -114,7 +132,7 @@ function Overview() {
           </Alert>
         )}
 
-        {/* Personal fork: on phones the rarities are one sideways-scrolling row, and the two toggles sit behind "More" (a
+        {/* Personal fork: on phones the rarities are one sideways-scrolling row, and the toggles sit behind "More" (a
             bottom sheet, like the Packs page's filters) beside Value, instead of four stacked rows of controls above the tiles */}
         <div className="mb-4 flex flex-wrap items-center gap-2 max-sm:[&_label]:text-sm">
           <div className="max-sm:-mx-4 max-sm:basis-full max-sm:overflow-x-auto max-sm:px-4 max-sm:[&_[role=toolbar]]:w-max max-sm:[&_[role=toolbar]]:flex-nowrap">
@@ -161,7 +179,7 @@ function Overview() {
             {/* Personal fork: upstream's RadialChart plus an inner ring for the newest set */}
             <CollectionRing availableCards={availableCards} collectedCards={collectedCards} className="size-36 sm:size-48 md:size-32 lg:size-40" />
             <p className="mt-2 text-balance text-center text-neutral-400 text-xs sm:mt-3">
-              {t('numberOfCopies-single')}
+              {t(dex ? 'numberOfCopies-collected' : 'numberOfCopies-single')}
               {filters.value !== 'all' && ` · ${valueLabels[filters.value]}`}
             </p>
           </div>
@@ -178,6 +196,7 @@ function Overview() {
         </section>
 
         <CompletionHeatmap
+          dex={dex}
           availableCards={availableCards}
           collectedCards={collectedCards}
           chances={chances}

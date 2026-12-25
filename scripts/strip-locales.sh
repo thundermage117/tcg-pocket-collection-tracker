@@ -22,5 +22,6 @@ for name in ('pokemon', 'trainers', 'tools'):
     if trimmed != data:
         with open(path, 'w', encoding='utf-8') as f:
             json.dump(trimmed, f, ensure_ascii=False, indent=2)
+            f.write('\n')
 EOF
 git add frontend/assets/pokemon_translations.json frontend/assets/trainers_translations.json frontend/assets/tools_translations.json

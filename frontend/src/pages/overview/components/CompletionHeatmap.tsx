@@ -53,6 +53,7 @@ function loadOpenSeries(): string[] | undefined {
 }
 
 interface Props {
+  dex: boolean
   availableCards: Card[]
   collectedCards: Card[]
   chances: Map<ExpansionId, PackChance[]>
@@ -64,7 +65,18 @@ interface Props {
   deckbuildingMode: boolean // the overview's deckbuilding filter, for the packs-to-go cells
 }
 
-export function CompletionHeatmap({ availableCards, collectedCards, chances, cellMode, setCellMode, sortByValue, rarity, value, deckbuildingMode }: Props) {
+export function CompletionHeatmap({
+  dex,
+  availableCards,
+  collectedCards,
+  chances,
+  cellMode,
+  setCellMode,
+  sortByValue,
+  rarity,
+  value,
+  deckbuildingMode,
+}: Props) {
   const { t } = useTranslation(['common/sets', 'common/packs'])
   const navigate = useNavigate()
   const isMobile = useMediaQuery({ query: '(max-width: 767px)' }) // tailwind "md"
@@ -180,6 +192,9 @@ export function CompletionHeatmap({ availableCards, collectedCards, chances, cel
   // the missing cards behind a cell, on the page built for ticking them off (pages/gaps)
   const openCollection = (expansion: string, rarity: Rarity | 'all', pack?: string) => {
     const params = new URLSearchParams({ set: expansion })
+    if (dex) {
+      params.set('dex', '1')
+    }
     if (pack) {
       params.set('pack', pack)
     }
