@@ -3,7 +3,7 @@
 // Weighted tiers, that weighs each card by its tier instead (?rank=value). Each pack leads with the number it's ranked by.
 
 import { useQuery } from '@tanstack/react-query'
-import { ChartScatter, Layers, ListOrdered } from 'lucide-react'
+import { ChartScatter, Grid2x2, Layers, ListOrdered } from 'lucide-react'
 import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { TabsFilter } from '@/components/Filters'
@@ -43,10 +43,12 @@ import {
 } from './types'
 
 const PackPortfolio = lazy(() => import('./PackPortfolio').then((module) => ({ default: module.PackPortfolio })))
+const JointPackMatrix = lazy(() => import('./JointPackMatrix').then((module) => ({ default: module.JointPackMatrix })))
 const packViews = {
   list: { label: 'List', icon: ListOrdered },
   frontier: { label: 'Frontier', icon: ChartScatter },
   portfolio: { label: 'Portfolio', icon: Layers },
+  joint: { label: 'Main × Alt', icon: Grid2x2 },
 } as const
 const viewKeys = Object.keys(packViews) as (keyof typeof packViews)[]
 
@@ -75,6 +77,7 @@ export default function PackValue() {
       <Suspense fallback={<Skeleton className="mt-5 h-96 rounded-2xl" />}>
         {view === 'frontier' && <PackFrontier />}
         {view === 'portfolio' && <PackPortfolio />}
+        {view === 'joint' && <JointPackMatrix />}
         {view === 'list' && <PackList />}
       </Suspense>
     </main>
