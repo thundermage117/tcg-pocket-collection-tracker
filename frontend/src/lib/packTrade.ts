@@ -20,11 +20,11 @@ export interface TradeOpportunity {
   dust: number
 }
 
-interface Spare {
+export interface Spare {
   capacity: number
   score: number
 }
-interface Need {
+export interface Need {
   weight: number
   score: number
 }
@@ -39,7 +39,7 @@ interface Need {
  * paths. The first one reaching a spare is the exact marginal gain of one more copy there. This
  * computes ALL counterfactuals together, including swaps, without solving a matching per card.
  */
-function matchTrades(spares: Spare[], needs: Need[]) {
+export function matchTrades(spares: Spare[], needs: Need[]) {
   const order = needs.map((_, i) => i).sort((a, b) => needs[b].weight - needs[a].weight)
   const edges = needs.map((need) => spares.flatMap((s, i) => (Math.abs(s.score - need.score) <= FAIR_BAND ? [i] : [])))
   const assigned = spares.map(() => [] as number[])
@@ -82,8 +82,8 @@ function matchTrades(spares: Spare[], needs: Need[]) {
   return { assigned, edges, unmatched, order }
 }
 
-export function marginalTrades(spares: Spare[], needs: Need[]) {
-  const { assigned, edges, unmatched } = matchTrades(spares, needs)
+export function marginalTrades(spares: Spare[], needs: Need[], matching = matchTrades(spares, needs)) {
+  const { assigned, edges, unmatched } = matching
   const gain = new Map<number, { target: number; partner: number }>()
   for (const target of unmatched) {
     const queue = [target]
@@ -103,8 +103,8 @@ export function marginalTrades(spares: Spare[], needs: Need[]) {
 // Reverse the question for an alt swap. A free slot anywhere along an alternating path
 // makes the removal harmless. Otherwise drop the lightest reachable matched target.
 // Propagating from free slots, then from matches cheapest first, visits each edge once.
-export function lostTrades(spares: Spare[], needs: Need[]) {
-  const { assigned, edges, order } = matchTrades(spares, needs)
+export function lostTrades(spares: Spare[], needs: Need[], matching = matchTrades(spares, needs)) {
+  const { assigned, edges, order } = matching
   const owner = new Map<number, number>()
   const incoming = spares.map(() => [] as number[])
   for (const [i, targets] of assigned.entries()) {
@@ -145,7 +145,7 @@ export function lostTrades(spares: Spare[], needs: Need[]) {
       visit(i)
     }
   }
-  for (const target of order.reverse()) {
+  for (const target of order.toReversed()) {
     const i = owner.get(target)
     if (i !== undefined) {
       visit(i, target)
@@ -164,14 +164,14 @@ function settled(card: Card) {
 
 const originals = tradableCards.filter((c) => !getCardValue(c.card_id)?.same_as)
 
-interface Market {
+export interface Market {
   rarity: Card['rarity']
   spares: (Spare & { card: Card })[]
   needs: (Need & { card: Card })[]
   dust: number
 }
 
-function* markets(main: Collection, settings: RaritySettingsRow[], alt: Collection | undefined, options: Options): Generator<Market> {
+export function* tradeMarkets(main: Collection, settings: RaritySettingsRow[], alt: Collection | undefined, options: Options): Generator<Market> {
   const wanted = new Set(getWantedCards(main, settings))
   const { rarity = 'all', maxTier = Number.POSITIVE_INFINITY, kind, maxDust = Number.POSITIVE_INFINITY } = options
   for (const r of tradableRarities) {
@@ -215,7 +215,7 @@ function* markets(main: Collection, settings: RaritySettingsRow[], alt: Collecti
 export function getTradePotential(main: Collection, settings: RaritySettingsRow[], alt?: Collection, options: Options = {}) {
   const values = new Map<number, number>()
   const details = new Map<number, TradeOpportunity>()
-  for (const { spares, needs, dust } of markets(main, settings, alt, options)) {
+  for (const { spares, needs, dust } of tradeMarkets(main, settings, alt, options)) {
     if (!spares.length || !needs.length) {
       continue
     }
@@ -231,7 +231,7 @@ export function getTradePotential(main: Collection, settings: RaritySettingsRow[
 // Use the same reserve and eligibility rules as Packs. Only copies already spare can leave main.
 // Re-evaluate after each proposed swap so two interchangeable spares cannot both look expendable.
 export function altTradeCosts(main: Collection, settings: RaritySettingsRow[], alt: Collection, rarity: Card['rarity']) {
-  return removalCosts(markets(main, settings, alt, { rarity }).next().value)
+  return removalCosts(tradeMarkets(main, settings, alt, { rarity }).next().value)
 }
 
 function removalCosts(market: Market | void) {
@@ -247,7 +247,7 @@ function removalCosts(market: Market | void) {
 }
 
 export function planAltTrades(main: Collection, settings: RaritySettingsRow[], alt: Collection, targets: Card[]) {
-  const byRarity = new Map([...markets(main, settings, alt, {})].map((m) => [m.rarity, m]))
+  const byRarity = new Map([...tradeMarkets(main, settings, alt, {})].map((m) => [m.rarity, m]))
   const rarities = new Set(targets.map((t) => t.rarity))
   const candidates = originals.flatMap((card) => {
     const row = main.get(card.internal_id)

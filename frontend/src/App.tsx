@@ -17,6 +17,7 @@ import { accountQuery, useUpdateLastActive } from './services/account/useAccount
 
 // Lazy import for chunking
 const CollectionFingerprint = lazy(() => import('./pages/overview/CollectionFingerprint.tsx'))
+const TradeNetwork = lazy(() => import('./pages/trade/TradeNetwork.tsx'))
 const Overview = lazy(() => import('./pages/overview/Overview.tsx'))
 const Collection = lazy(() => import('./pages/collection/Collection.tsx'))
 const Missions = lazy(() => import('./pages/collection/Missions.tsx'))
@@ -143,6 +144,7 @@ function App() {
         { path: '/decks/:id', element: <DeckView /> },
         { path: '/scan', element: <Scan /> },
         { path: '/trade/check', element: <TradeCheck /> },
+        { path: '/trade/network', element: <TradeNetwork /> },
         { path: '/trade/*', element: <PersonalTrade /> },
         { path: '/packs', element: <PackValue /> },
         { path: '/rankings', element: <Rankings /> },

@@ -29,7 +29,8 @@ const [
   { allCards, expansions, getCardByInternalId },
   { getCardValue },
   { getPackFrontier, markPackFrontier, recommendFrontierPack, withFrontierTradePotential },
-  { getTradePotential, marginalTrades, lostTrades, planAltTrades },
+  { getTradePotential, marginalTrades, lostTrades, planAltTrades, tradeMarkets },
+  { analyzeTradeNetwork, tradeBottleneck, duplicateTradeRoute },
   { tierWeight },
   { tierFor },
   { pullRate },
@@ -41,6 +42,7 @@ const [
   import('../../frontend/src/lib/ValueDB.ts'),
   import('../../frontend/src/lib/packFrontier.ts'),
   import('../../frontend/src/lib/packTrade.ts'),
+  import('../../frontend/src/lib/tradeNetwork.ts'),
   import('../../frontend/src/lib/packValue.ts'),
   import('../../frontend/src/lib/rankings.ts'),
   import('../../frontend/src/lib/stats.ts'),
@@ -378,6 +380,31 @@ const swapNeeds = [
 ]
 assert.deepEqual(marginalTrades(swapSpares, swapNeeds).get(1), { target: 1, partner: 0 })
 checkMarket(swapSpares, swapNeeds)
+
+const [giveA, giveB, getA, getB] = allCards.filter((card) => card.rarity === '☆☆').slice(0, 4)
+const networkFixture = {
+  rarity: giveA.rarity,
+  dust: shinedustCost['☆☆'],
+  spares: swapSpares.map((spare, i) => ({ ...spare, card: [giveA, giveB][i] })),
+  needs: swapNeeds.map((need, i) => ({ ...need, card: [getA, getB][i] })),
+}
+const initialNetwork = analyzeTradeNetwork(networkFixture)
+assert.equal(initialNetwork.weight, 8)
+assert.equal(initialNetwork.pairs.get(getA.internal_id), giveA.internal_id)
+assert.deepEqual(tradeBottleneck(initialNetwork, { target: 0 }), { targets: [1, 0], inventory: [0], copies: 1, shortfall: 1 })
+assert.deepEqual(duplicateTradeRoute(initialNetwork, 1), [
+  { spare: 1, target: 0 },
+  { spare: 0, target: 1 },
+])
+
+const alternativeNetwork = analyzeTradeNetwork(networkFixture, { copies: new Map([[giveB.internal_id, 1]]), acquired: new Set() })
+assert.equal(alternativeNetwork.weight, 10)
+assert.equal(tradeBottleneck(alternativeNetwork, { target: 0 }).shortfall, 0)
+assert.equal(alternativeNetwork.pairs.get(getA.internal_id), giveB.internal_id)
+assert.equal(alternativeNetwork.pairs.get(getB.internal_id), giveA.internal_id)
+assert.equal(analyzeTradeNetwork(networkFixture, { copies: new Map([[giveA.internal_id, -1]]), acquired: new Set() }).weight, 0)
+assert.equal(analyzeTradeNetwork(networkFixture, { copies: new Map(), acquired: new Set([getA.internal_id]) }).weight, 2)
+assert.equal(analyzeTradeNetwork(networkFixture).weight, 8, 'scenarios preserve baseline inventory')
 checkMarket(
   [{ score: 0, capacity: 0 }],
   [
@@ -409,6 +436,13 @@ for (const card of cards) {
     put(midAlt, card, 1 + randomInt(3))
   }
 }
+const networkStart = performance.now()
+for (const market of tradeMarkets(midMain, [], midAlt, {})) {
+  const network = analyzeTradeNetwork(market)
+  assert.equal(network.pairs.size, network.matches.size)
+  assert.ok(network.pairs.size <= network.capacity)
+}
+console.log(`Bundled trade network and scenario checks passed (${(performance.now() - networkStart).toFixed(1)} ms)`)
 const scored = measure('Mid-collection market scan', () => getTradePotential(midMain, [], midAlt))
 assert.ok(scored.values.size > 0, 'the mixed fixture exercises the full market model')
 for (const [id, value] of scored.values) {
