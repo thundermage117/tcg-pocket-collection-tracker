@@ -16,6 +16,7 @@ import { SelectCardContext, type SelectCardRequest } from './context/SelectCardC
 import { accountQuery, useUpdateLastActive } from './services/account/useAccount.ts'
 
 // Lazy import for chunking
+const CollectionFingerprint = lazy(() => import('./pages/overview/CollectionFingerprint.tsx'))
 const Overview = lazy(() => import('./pages/overview/Overview.tsx'))
 const Collection = lazy(() => import('./pages/collection/Collection.tsx'))
 const Missions = lazy(() => import('./pages/collection/Missions.tsx'))
@@ -132,6 +133,7 @@ function App() {
       errorElement: <ErrorAlert />,
       children: [
         { path: '/', element: <Overview /> },
+        { path: '/fingerprint', element: <CollectionFingerprint /> },
         { path: '/missions', element: <Missions /> },
         { path: '/collection/missions', element: <Navigate to="/missions" replace /> },
         { path: '/collection/:friendId?', element: <Collection /> },

@@ -1,7 +1,8 @@
-import { Siren, SlidersHorizontal } from 'lucide-react'
+import { Fingerprint, Siren, SlidersHorizontal } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMediaQuery } from 'react-responsive'
+import { Link } from 'react-router'
 import { CountAltSwitch } from '@/components/CountAltSwitch'
 import { DropdownFilter } from '@/components/Filters'
 import Footer from '@/components/Footer.tsx'
@@ -10,7 +11,7 @@ import RarityFilter from '@/components/filters/RarityFilter'
 import { Skeleton } from '@/components/Skeleton'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { AlertTitle } from '@/components/ui/alert.tsx'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import { useUrlFilters } from '@/hooks/useUrlFilters'
@@ -150,6 +151,10 @@ function Overview() {
             onChange={(v: ValueOption) => update({ value: v === 'all' ? undefined : v })}
           />
           <div className="grow" />
+          <Link to="/fingerprint" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+            <Fingerprint className="size-4 text-teal-300" />
+            Collection fingerprint
+          </Link>
           {isPhone ? (
             <Button variant="outline" className="h-[38px] border-neutral-700" onClick={() => setSheetOpen(true)}>
               <SlidersHorizontal />
