@@ -3,8 +3,8 @@
 // Weighted tiers, that weighs each card by its tier instead (?rank=value). Each pack leads with the number it's ranked by.
 
 import { useQuery } from '@tanstack/react-query'
-import { ChartScatter, ListOrdered } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { ChartScatter, Layers, ListOrdered } from 'lucide-react'
+import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { TabsFilter } from '@/components/Filters'
 import { Skeleton, SkeletonGrid } from '@/components/Skeleton'
@@ -42,35 +42,41 @@ import {
   weighLabel,
 } from './types'
 
+const PackPortfolio = lazy(() => import('./PackPortfolio').then((module) => ({ default: module.PackPortfolio })))
+const packViews = {
+  list: { label: 'List', icon: ListOrdered },
+  frontier: { label: 'Frontier', icon: ChartScatter },
+  portfolio: { label: 'Portfolio', icon: Layers },
+} as const
+const viewKeys = Object.keys(packViews) as (keyof typeof packViews)[]
+
 export default function PackValue() {
   const { get, update } = useUrlFilters('packs-view')
-  const frontier = get('view') === 'frontier'
+  const view = viewKeys.find((key) => key === get('view')) ?? 'list'
   return (
     <main className="mx-auto max-w-6xl px-4">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-semibold sm:text-3xl">Best packs</h1>
         <TabsFilter
-          options={['list', 'frontier'] as const}
-          value={frontier ? 'frontier' : 'list'}
-          show={(view) => (
-            <span className="flex items-center gap-1.5">
-              {view === 'list' ? (
-                <>
-                  <ListOrdered className="size-4" />
-                  List
-                </>
-              ) : (
-                <>
-                  <ChartScatter className="size-4 text-cyan-300" />
-                  Frontier
-                </>
-              )}
-            </span>
-          )}
-          onChange={(view) => update({ view: view === 'frontier' ? view : undefined })}
+          options={viewKeys}
+          value={view}
+          show={(key) => {
+            const { icon: Icon, label } = packViews[key]
+            return (
+              <span className="flex items-center gap-1.5">
+                <Icon className="hidden size-4 sm:block" />
+                {label}
+              </span>
+            )
+          }}
+          onChange={(next) => update({ view: next === 'list' ? undefined : next })}
         />
       </header>
-      {frontier ? <PackFrontier /> : <PackList />}
+      <Suspense fallback={<Skeleton className="mt-5 h-96 rounded-2xl" />}>
+        {view === 'frontier' && <PackFrontier />}
+        {view === 'portfolio' && <PackPortfolio />}
+        {view === 'list' && <PackList />}
+      </Suspense>
     </main>
   )
 }
