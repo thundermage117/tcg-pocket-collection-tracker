@@ -10,6 +10,10 @@ Work happens on the `personal` branch, which Vercel deploys. `main` mirrors upst
 - **Completion heatmap** on the overview, replacing upstream's expansion table: completion % for every set × rarity with per-set and per-rarity totals, and each pack's chance of a new card. It counts current ownership by default. **Count traded-away cards** (`?dex=1`, under More on phones) also counts previous registrations and carries through to Fill the gaps. It follows the deckbuilding and rarity filters, and a cell opens the collection filtered to those missing cards. Besides % and Cards left, cells can show **Packs to go** (packs until a 50% chance the cell is finished, opening whichever of the expansion's packs gives the most each time; the All column counts ◊–◊◊◊◊, or the filtered rarities; series rows add up their expansions) or **Odds** (the best pack's chance of a card you're missing). Both come from `lib/packSim.ts` (`?cells=packs|odds`). On phones each row shows the set logo.
 - **Packs** (`/packs`): "Rank by" has two tabs, named by goal. **Complete** ranks by how many cards you're missing one pack gives on average. **Chase** ranks by how often one pack gives at least one A+ or S+ card you want (plus a style for ☆☆), where an A counts the same as an SSS. Chase has no "Any" tier (dropped 2026-11-28): the odds of any missing card of a rarity rank packs the same as Complete (for a rare rarity P(≥1) ≈ the expected count; for a common one every pack sits near 100%). A rarity with no card at A or above (◊, ☆☆☆, Crown) falls back to every card and points to Complete. Chase has a **Weighted tiers** switch (with the other switches, behind Filters on phones) that weighs each card by its tier instead (A = 1, S = 2, SS = 4, SSS = 8), shown as "1 A-card's worth every N packs". It's a switch, not a third tab, because it ranks the same cards as Chase: a three-tab version (Most new cards / Best chance / Best value, 2026-11-28) read as three near-identical choices. A pack card shows the number it's ranked by, a small line with how the other tab sees it (Complete: odds of at least one new card, when under 95%; Chase: missing cards of the rarity per pack, any tier), its bar and its tier strip; expanding it adds what it's **driven by** (the cards that make up most of that number, with their shares) and how many cards count. The banner shows the drivers without expanding, and flags a close call when #2 is within 5%. `?rank=new|value` (Chase is the default; `value` is Chase with the switch on; the URL keeps the old names). The old `?goal=complete` and `?sort=quality` links still map to Complete and the switch. On Complete, each pack also says how many packs it takes to finish the rarity (◊–◊◊◊◊ under All) at 50% and 90%, and the banner says it for the best pick and its whole expansion, with a chart. The model (`lib/packSim.ts`) is analytic: P(all owned after n) = Π(1 − (1 − p)^n) over the missing cards, greedy across an expansion's packs. **Compare** (`?vs=a,b`): a toggle on each pack card, a tray at the bottom, and a sheet with mirrored bars per rarity and summary rows, counting every missing card whatever the filters.
 - **Frontier** (`/packs?view=frontier`) plots completion against tier value for every openable pack. The slider picks a compromise and **Include trade potential** adds an optional estimate for duplicates. See [Pack efficiency and trading](#pack-efficiency-and-trading).
+- **Pack portfolio** (`/packs?view=portfolio`) finds the best fixed split of a pack budget across boosters, with a split curve or ternary plot for 2–3 packs and a budget bar chart with legend for more.
+- **Main × Alt** (`/packs?view=joint`) recommends the best pack pair for Main and Alt to open together across cards neither account owns yet, with an optional Alt Wonder Pick unlock filter and ☆+ trade toggle.
+- **Trade advice** (`/trade/network`, from Trade) highlights which spares to hold, which are safe to offer, and your best fair swaps by rarity. What-if checks stay in memory.
+- **Collection fingerprint** (`/fingerprint`, from Overview) is an interactive equal-area map of the card catalog, with a shared geometry for Main and Alt.
 - **Rankings** (`/rankings`): SSS–E tier lists. "☆☆ Elo" ranks every ☆☆ by community vote; "Most wanted" ranks every rarity by trade demand, with a "Deluxe foils" switch (off by default). "Demand map" plots the same cards by wishlists per offer against listings; "By rarity" lays Most wanted out as one column per rarity. See [Rankings](#rankings).
 - **Trade** (`/trade`): "Looking for" and "For trade" grids from your keep/collect settings, filtered by rarity, set, pack and name, sorted by number or value. A flame marks the top quarter by demand. "Copy for Discord" turns them into LF / FT messages grouped by expansion, split under Discord's 2,000-character limit.
 - **Trade check** (`/trade/check`): pick the card you give and the card you get for a fair / steal / overpay verdict with reasons, ownership, Shinedust and pack-point costs. See [Trade check](#trade-check).
@@ -134,6 +138,73 @@ For each efficient pack, scale its gaps from the two separate maxima by the rang
 This is an optimistic scenario. Pull probabilities are measured by the pack model. Market listings give no acceptance rates, partner availability, trade stamina or time to completion. A duplicate counts at most once per identity, against inventory before opening. Several pulls might compete for the same target or pull it directly. The summed potential can overstate what one pack can realize. It is neither a forecast of successful trades nor a promise that a particular player will accept.
 
 Run `node --import tsx scripts/packs/check-frontier.ts` (Node 22.15+). It reads the bundled database, constructs synthetic collections in memory, checks pack odds and eligibility, verifies marginal matching against exhaustive searches on small markets, and prints timings. It never contacts Supabase.
+
+## Collection planning views
+
+### Pack portfolio
+
+For each eligible missing inventory identity, multiply its miss probabilities across independent openings. With allocation
+`nⱼ` and per-pack chance `pᵢⱼ`, the acquisition probability is `1 − ∏ⱼ(1 − pᵢⱼ)^nⱼ`. Expected distinct cards sum these
+marginals, and tier value sums the same probabilities multiplied by the existing tier weights. Expectations and individual
+chase odds require no assumption about independence between cards inside a pack. The booster pool uses the frontier’s
+odds, including shared cards, special slots and mission exclusions. Reprints with the same inventory ID contribute once.
+
+The portfolio normalizes completion and quality over the efficient allocations and minimizes the greater of the two
+preference-weighted shortfalls. Up to 6,000 allocations the search is exhaustive; larger spaces use nine marginal-gain
+searches with different completion/quality mixes and always include single-booster allocations as benchmarks. The UI shows
+the recommended split, its single-booster comparison, the top cards you are most likely to hit (with card search), and
+direct `−` / `+` split tweaking. Hovering the 2–3 booster plot previews a split without locking it. The portfolio fixes
+the schedule before opening; recompute after opening packs if you pull a target early.
+
+With empty Genetic Apex collections, the bundled data gives 79.34 distinct cards and 12.74 tier value for 30 Pikachu packs.
+The 10/10/10 split gives 100.01 and 14.39. The 6/9/15 Mewtwo/Charizard/Pikachu split gives 98.42 and 14.65.
+
+### Main × Alt
+
+The planner scores every eligible Main × Alt booster pair for the supplied pack budgets (default 10 each) over cards
+neither account owns yet. Cards Alt already owns and can hand over are excluded via `withAltCards(main, alt)`, since
+those are managed directly on `/alt`. For each missing card, Main gets direct credit `m = 1 − (1 − pMain)^nMain`, and
+Alt adds `(1 − m) × a` (where `a = 1 − (1 − pAlt)^nAlt`) so duplicate pulls are never double-counted. Non-tradable cards
+(`☆☆☆`, Crown Rare, promos) only count for Main. Turning off **Include ☆+ trades** limits Alt to free `◊–◊◊◊◊` Shares.
+
+When **Alt unlock first** is on (default while Alt still has missing latest-expansion unlock cards Main cannot gift), the
+recommendation restricts Alt to latest-expansion boosters that advance its 24-hour Wonder Pick unlock. The UI leads with
+the recommended pair, top chase cards for each account, and the top 8 pairings; the full heatmap sits inside a
+collapsible **Compare all pack pairs** section.
+
+### Trade advice
+
+The view uses the frontier’s same-rarity, confidence and fairness rules, including the exclusion of targets already
+available from Alt. It calculates maximum weighted coverage on a capacity-constrained bipartite graph where each spare
+copy beyond keep/collect settings serves one target within the Trade Check fair band. It leads with three findings (a
+spare to hold, a spare safe to offer, and a duplicate worth pulling), a visible rarity coverage strip, and **Best swaps**
+/ **My spares** tabs. Clicking a spare opens its inspector with fair trade targets, duplicate upside, and optional
+in-memory **What if?** copy checks. Market data estimates fairness rather than partner availability or acceptance.
+
+### Collection fingerprint
+
+Canvas 2D draws one ring per expansion, in catalog order, with cards in numerical order within each ring. Cards in a ring
+share equal angular width. Each ring’s squared radial span is proportional to its card count, so printings have equal area
+across rings. Shared inventory IDs repeat geometrically for each printing and share the same ownership state. Series
+boundaries and the spare rim are separate visual marks. When segments fall below screen resolution, adjacent segments
+are grouped and their colors averaged to represent the full geometry. Artwork loads only for inspected cards. Main, Alt,
+Combined and Compare are all available in the top toolbar and reuse the same coordinates. The sidebar surfaces the Colour
+selector, legend, and interactive Account overlap counters directly. Selecting an expansion highlights its ring borders,
+switches the center readout to that expansion’s count and percentage, and shows each card’s owned count in the list.
+Double-click zooms toward the cursor, panning clamps to the map bounds, and clicking empty space clears the selected ring.
+
+Run the math checks with Node 22.15 or newer. They use bundled assets and synthetic inventory.
+
+```bash
+node --import tsx scripts/packs/check-frontier.ts
+node --import tsx scripts/packs/check-portfolio.ts
+node --import tsx scripts/packs/check-joint.ts
+node --import tsx scripts/fingerprint/check-fingerprint.ts
+node --import tsx scripts/luck/check-luck.ts
+pnpm lint
+pnpm --filter frontend exec tsc -b
+pnpm build
+```
 
 ## Alt account
 
