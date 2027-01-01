@@ -336,10 +336,6 @@ class ScannerOverlayService : Service() {
             gravity = Gravity.CENTER
             background = roundedBg(if (app.sessionStore.isAltProfile) "#7C3AED" else "#2563EB", 12f)
             layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(6) }
-            setOnClickListener {
-                app.sessionStore.isAltProfile = !app.sessionStore.isAltProfile
-                scope.launch { app.syncEngine.refreshCollection(force = true) }
-            }
         }
         profileBtn = pBtn
 

@@ -94,12 +94,14 @@ object BadgeScanner {
         val cardH = (cardW * CARD_ASPECT).roundToInt()
 
         val minTopAllowed = safeTop - (25.0 * sy).roundToInt()
+        val maxBotAllowed = safeBot - (6.0 * sy).roundToInt()
         val minW = (220.0 * sx).roundToInt()
         val minH = (300.0 * sy).roundToInt()
 
         val candidates = ArrayList<CardCandidate>(badges.size)
         for (b in badges) {
             if (b.y2 - cardH < minTopAllowed) continue // skip partially cut top row
+            if (b.y2 >= maxBotAllowed) continue // skip badges clipped at bottom edge (e.g. Slowbro in frame_0017)
             val x1 = max(0, b.x1 - (1.0 * sx).roundToInt())
             val y2 = min(height, b.y2)
             val x2 = min(width, x1 + cardW)
