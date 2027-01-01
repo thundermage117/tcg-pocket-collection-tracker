@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -216,7 +217,12 @@ private fun ScannerControlScreen(
             return
         }
         val mpm = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        mediaProjectionLauncher.launch(mpm.createScreenCaptureIntent())
+        val captureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else {
+            mpm.createScreenCaptureIntent()
+        }
+        mediaProjectionLauncher.launch(captureIntent)
     }
 
     fun selectProfile(nextIsAlt: Boolean) {
@@ -636,7 +642,7 @@ private fun ScannerControlScreen(
                                 Text(
                                     when {
                                         !watcherPermGranted -> "Auto-prompt on open · auto-hide & stop on exit"
-                                        autoWatchEnabled -> "Active · Main/Alt bar on open, stops 3s after exit"
+                                        autoWatchEnabled -> "Active · Main/Alt bar on open, stops on exit"
                                         else -> "Paused · use Start Scanner manually"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
