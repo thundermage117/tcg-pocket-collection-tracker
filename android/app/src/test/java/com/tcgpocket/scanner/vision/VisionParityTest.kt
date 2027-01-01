@@ -352,4 +352,40 @@ class VisionParityTest {
             assertTrue("B4b-300 must not outrank B3b-25 in frame_040", !byId40.containsKey("B4b-300"))
         }
     }
+
+    @Test
+    fun scrollbarThumbOccludedCardsFlaggedWithoutFalsePositives() {
+        val catalog = loadCatalog()
+        val session = File(repoRoot, "android-scanner-poc/out/phone_debug/20270101_124100")
+        val f03 = File(session, "frame_0003.jpg")
+        val f04 = File(session, "frame_0004.jpg")
+        val f06 = File(session, "frame_0006.jpg")
+        val f10 = File(session, "frame_0010.jpg")
+        val f15 = File(session, "frame_0015.jpg")
+        assumeTrue("Session 20270101_124100 frames not present", f03.exists() && f04.exists() && f06.exists() && f10.exists() && f15.exists())
+
+        fun byId(file: File): Map<String, CardCandidate> {
+            val (argb, w, h) = loadImageArgb(file)
+            return BadgeScanner.scanFrame(argb, w, h, catalog).candidates.associateBy { it.topMatches.first().cardId }
+        }
+
+        val r03 = byId(f03)
+        assertEquals(true, r03["B4-56"]?.occludedUi) // Tynamo
+        assertEquals(false, r03["B1-182"]?.occludedUi) // Pidgeot
+
+        val r04 = byId(f04)
+        assertEquals(true, r04["A4-115"]?.occludedUi) // Sneasel
+        assertEquals(false, r04["A4-102"]?.occludedUi) // Hitmontop
+        assertEquals(false, r04["A4-151"]?.occludedUi) // Elemental Switch
+
+        val r10 = byId(f10)
+        assertEquals(false, r10["A2-119"]?.occludedUi) // Dialga ex (y1=333, clean)
+
+        val r15 = byId(f15)
+        assertEquals(true, r15["B2b-45"]?.occludedUi) // Morpeko
+        assertEquals(false, r15["B2b-60"]?.occludedUi) // Miltank
+
+        val r06 = byId(f06)
+        assertEquals(false, r06["B3-6"]?.occludedUi) // Grovyle foil twin stays in ?
+    }
 }

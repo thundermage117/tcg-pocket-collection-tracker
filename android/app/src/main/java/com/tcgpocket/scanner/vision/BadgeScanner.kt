@@ -29,6 +29,7 @@ data class CardCandidate(
     val badge: DetectedBadge,
     val layout: ScanLayout,
     val occludedSortBtn: Boolean,
+    val occludedUi: Boolean = false,
     val topMatches: List<CardMatch>,
     val digitResult: DigitResult,
     val croppedArgb: IntArray,
@@ -141,6 +142,10 @@ object BadgeScanner {
             if (topMatches.isEmpty()) continue
 
             val occluded = (layout == ScanLayout.BINDER) && isOccludedBySortButton(x1, y1, x2, y2, width, height)
+            val occludedUi = (layout == ScanLayout.BINDER) && (
+                isOccludedByScrollbarThumb(argb, width, height, x1, y1, x2, y2) ||
+                    isClippedByTopHeader(argb, width, height, x1, y1, x2)
+                )
             candidates.add(
                 CardCandidate(
                     x1 = x1,
@@ -150,6 +155,7 @@ object BadgeScanner {
                     badge = b,
                     layout = layout,
                     occludedSortBtn = occluded,
+                    occludedUi = occludedUi,
                     topMatches = topMatches,
                     digitResult = digitRes,
                     croppedArgb = crop,
@@ -580,6 +586,87 @@ object BadgeScanner {
         val iy2 = min(y2.toDouble(), SORT_BY2 * sy)
         if (ix2 <= ix1 || iy2 <= iy1) return false
         return (ix2 - ix1) * (iy2 - iy1) > 500.0 * sx * sy
+    }
+
+    /**
+     * Detects the right-edge white scrollbar pill (with `∧ ∨` chevrons / shadow) overlapping
+     * right-column Binder cards by inspecting the narrow empty gutter just outside `x2`.
+     */
+    private fun isOccludedByScrollbarThumb(
+        argb: IntArray,
+        width: Int,
+        height: Int,
+        x1: Int,
+        y1: Int,
+        x2: Int,
+        y2: Int,
+    ): Boolean {
+        if (x2 < (width * 0.90).roundToInt()) return false
+        val sx = width / REF_W
+        val sy = height / REF_H
+        val gx1 = min(width - 1, x2 + (3.0 * sx).roundToInt())
+        val gx2 = min(width - 1, x2 + (36.0 * sx).roundToInt())
+        val xCheck = min(width - 1, x2 + (5.0 * sx).roundToInt())
+        val gy1 = max(0, y1 + (16.0 * sy).roundToInt())
+        val gy2 = min(height - 1, y2 - (16.0 * sy).roundToInt())
+        if (gx2 <= gx1 || gy2 <= gy1) return false
+
+        var shadowOrChevronPx = 0
+        var pillBodyRows = 0
+        var y = gy1
+        while (y <= gy2) {
+            val rowOff = y * width
+            val px5 = argb[rowOff + xCheck]
+            val r5 = (px5 ushr 16) and 0xFF
+            val g5 = (px5 ushr 8) and 0xFF
+            val b5 = px5 and 0xFF
+            if (r5 >= 225 && g5 >= 234 && b5 >= 241) pillBodyRows++
+            var x = gx1
+            while (x <= gx2) {
+                val px = argb[rowOff + x]
+                val r = (px ushr 16) and 0xFF
+                val b = px and 0xFF
+                if (r < 192 && (b - r) >= 8) shadowOrChevronPx++
+                x += 2
+            }
+            y += 2
+        }
+        return pillBodyRows >= 25 && shadowOrChevronPx >= 20
+    }
+
+    /** Detects a Binder top-row card whose upper strip is faded/clipped behind the solid white header. */
+    private fun isClippedByTopHeader(
+        argb: IntArray,
+        width: Int,
+        height: Int,
+        x1: Int,
+        y1: Int,
+        x2: Int,
+    ): Boolean {
+        val sx = width / REF_W
+        val sy = height / REF_H
+        if (y1 >= (390.0 * sy).roundToInt()) return false
+        val yEnd = min(height, y1 + (24.0 * sy).roundToInt())
+        val xStart = max(0, x1 + (20.0 * sx).roundToInt())
+        val xEnd = min(width, x2 - (20.0 * sx).roundToInt())
+        if (xEnd <= xStart || yEnd <= y1) return false
+
+        var lightPx = 0
+        var total = 0
+        for (y in max(0, y1) until yEnd) {
+            val rowOff = y * width
+            var x = xStart
+            while (x < xEnd) {
+                val px = argb[rowOff + x]
+                val r = (px ushr 16) and 0xFF
+                val g = (px ushr 8) and 0xFF
+                val b = px and 0xFF
+                total++
+                if (r >= 225 && g >= 225 && b >= 225 && abs(r - b) <= 18) lightPx++
+                x += 4
+            }
+        }
+        return total > 0 && lightPx.toFloat() / total.toFloat() >= 0.75f
     }
 
     private fun overlapsRect(x1: Int, y1: Int, x2: Int, y2: Int, rect: IntArray, sx: Double, sy: Double): Boolean {

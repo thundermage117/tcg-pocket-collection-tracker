@@ -203,6 +203,8 @@ class AutoSyncEngine(
                 action = "ignored_feed_zero"
             } else if (cand.occludedSortBtn && layout == ScanLayout.BINDER) {
                 action = "skipped_sort_btn"
+            } else if (cand.occludedUi && layout == ScanLayout.BINDER && top.margin < AMBIGUOUS_MARGIN_THRESHOLD) {
+                action = "skipped_ui_occluded"
             } else if (top.margin < AMBIGUOUS_MARGIN_THRESHOLD) {
                 flagged = true
                 action = "queued_ambiguous"
