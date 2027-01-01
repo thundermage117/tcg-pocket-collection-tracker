@@ -47,7 +47,10 @@ Masking gives **+0.0516 similarity** and **+0.0338 margin** for virtually zero c
 | **`frames_expansion` (`exp=ALL`)** | 54 (**20** / 23 / 11) | 188 | **36 (`C2-1`–`C2-36`)** | **0 / 188** | **36 / 36 (100%)** | 0.9122 | 0.1388 (0.0635) |
 | **`frames_expansion` (`exp=C2`)** | 54 (**20** / 23 / 11) | 188 | **36 (`C2-1`–`C2-36`)** | **0 / 188** | **36 / 36 (100%)** | 0.9122 | **0.1917 (0.1217)** |
 | **`frames_highcount` (`exp=ALL`)** | 40 (**19** / 18 / 3) | 161 | **32 (`x19`–`x37`)** | **0 / 161** | **32 / 32 (100%, all unanimous)** | 0.8105 | 0.0914 (0.011) |
-| **`f_0100.png` (`mode=pack`)** | 1 | 5 | **5 / 5 exact** | **0 / 5** | **5 / 5 (100%)** | 0.8266 | 0.082 (0.016) |
+| **`f_0100.png` (`auto → pack`, `292×407`)** | 1 | 5 | **5 / 5 exact** | **0 / 5** | **5 / 5 (100%)** | **0.8574** | **0.1492 (0.095)** |
+| **`f_0306_b.png` (`auto → wonder_result`, `278×388`)** | 1 | 5 | **5 / 5 exact** | **0 / 5** | **5 / 5 (100%)** | **0.9206** | **0.1272 (0.095)** |
+| **`f_0313.png` (`auto → wonder_feed`, `262×366`)** | 1 | 5 | **5 / 5 exact** | **0 / 5** | **5 / 5 (100%)** | **0.9164** | **0.1534 (0.122)** |
+| **`f_0250.png` (`auto → wonder_feed`, `262×366`)** | 1 | 5 | **5 / 5 exact** | **0 / 5** | **5 / 5 (100%)** | **0.8964** | **0.1110 (0.074)** |
 
 Key highlights:
 - **Zero non-`C2` false matches** in `frames_expansion` even when searching all 4,272 hashes unfiltered.
@@ -78,8 +81,15 @@ Key highlights:
 2. **Shared `internal_id` reprints**: Cards like `Eevee ['A3b-55', 'A4b-285']` and `Rockruff ['B3b-38', 'B4b-134']` share one `internal_id` in `cards.json`, which is harmless for DB writes since `card_amounts` is keyed by `internal_id`.
 3. **Floating circular sort button (bottom-right)**: Overlaps the bottom-right corner of row 4 (e.g., `C2-30 Alolan Raichu` in `debug_expansion.png`). Detection caught it (`is_occluded_by_sort_button`) and consensus voting ignores occluded observations whenever an unobstructed one exists.
 4. **Badge-fade timing (`frame_048.jpg`)**: First frame where the badge becomes visible after scrolling can still be partially rendered (`1` instead of `11`). A 2-frame settle stability check (or checking digit contrast) fixes it cleanly.
-5. **Pack Opening Results card size**: Cards are slightly smaller than binder cards (~`292×407` vs `305×426` assumed in `scanner.py`), and gold pull sparkles can touch the top of a badge (e.g. `Frillish`). Anchoring badge height to `45px` above `y2` and tightening pack card size will boost pack-screen similarity from `~0.83` to `~0.92+`.
-6. **Bottom row clipping (`debug_highcount.png`)**: `Patrat`, `Chespin`, and `Hisuian Lilligant` were visible near the bottom above the nav bar when the `My Cards` header pushed row 4 lower; adjusting `SAFE_BOT_REF` / keeping the next scroll frame handles them automatically.
+5. **Unified auto-layout detection across all 4 screens (constant-size badge!)**:
+   - The `#4A5B71` count badge stays **constant at `~146×46 px`** on `1080×2400` even while card widths change across screens: Binder **`318×444`**, Pack Results **`292×407`**, Wonder Pick Results **`278×388`**, Wonder Pick Feed **`262×366`**.
+   - Snapping rightwards from the badge's left edge to the outer card-to-cool-background transition (`B - R >= 6`, bright, low vertical std) and taking the frame median classifies all 4 layouts automatically with **0 misclassifications** (`frames_expansion` regression: `layouts={'binder': 20}`, still 36/36 cards & counts, 0 empty OCR).
+   - Clamping badge height to `46 px` from `y2` prevented Frillish's golden pull sparkle from stretching the badge box and boosted Pack Results margins sharply (**Frillish margin `0.016 → 0.106`**, frame avg margin **`0.082 → 0.1492`**).
+6. **Wonder Pick end-to-end verified (idempotent before → after)**:
+   - Before (`f_0250.png`, `wonder_feed`): `Wimpod x5`, `Wimpod x5`, `Braixen x6`, `Tynamo x7`, **`Giant Bomb x5`**.
+   - After (`f_0306_b.png`, `wonder_result`): `Wimpod x5`, **`Giant Bomb x6`** (even with the teal `Picked!` banner covering the top), `Braixen x6`, `Wimpod x5`, `Tynamo x7`.
+   - Note on `f_0313.png`: `Frillish` (`10`) and `Drakloak` (`10`) had a small yellow indicator dot inside the right side of their badge — cleanly ignored by our white-glyph filter, worth keeping in mind for the Android OCR/template matcher. Also note the Wonder Pick Feed shows `0` badges on unowned cards (e.g., `Charmeleon x0`, partially covered by the swap swirl icon); clipped bottom-row cards are skipped cleanly.
+7. **Bottom row clipping (`debug_highcount.png`)**: `Patrat`, `Chespin`, and `Hisuian Lilligant` were visible near the bottom above the nav bar when the `My Cards` header pushed row 4 lower; adjusting `SAFE_BOT_REF` / keeping the next scroll frame handles them automatically.
 
 ---
 
@@ -87,8 +97,10 @@ Key highlights:
 
 - `debug_expansion.png` — `frames_expansion/frame_043.jpg` (12/12 cards & counts, sort button flagged orange on `C2-30`)
 - `debug_highcount.png` — `frames_highcount/frame_040.jpg` (9/9 cards & counts, `Yamper` flagged red for `m=0.01`)
-- `debug_pack.png` — `f_0100.png` (5/5 pack results & updated total counts)
+- `debug_pack.png` — `f_0100.png` (`auto → pack`, `292×407`, 5/5 green)
+- `debug_wonder_result.png` — `f_0306_b.png` (`auto → wonder_result`, `278×388`, 5/5 green)
+- `debug_wonder_feed.png` — `f_0313.png` (`auto → wonder_feed`, `262×366`, 5/5 green)
 
 ## Verdict
 
-**Go for Android companion app.** YOLO-free badge-anchored detection + Kotlin port of the `hash.ts` DCT hasher (with badge masking) + fast digit OCR gives **100% consensus accuracy** on both card IDs and counts at **<40ms/frame** before OCR.
+**Go for Android companion app.** One unified YOLO-free badge-anchored scanner (`mode="auto"`) handles **Collection Binder, Pack Opening Results, Wonder Pick Results, and Wonder Pick Feed** with **100% consensus accuracy** on both card IDs and counts, and **<40ms/frame** before OCR. Local toolchain check: OpenJDK 21, Android SDK `android-36`, `build-tools 35.0.0`, and `adb` are installed and ready.
