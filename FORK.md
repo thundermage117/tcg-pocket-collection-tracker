@@ -53,7 +53,7 @@ Removed from navigation, with the files left in place so upstream merges stay cl
 6. **Upstream workflows**: disable `deploy.yml`, `build.yml`, `verify-*.yml` in the fork's Actions tab. They target upstream's domain and secrets.
    - The fork's own `.github/workflows/ci.yml` lints and builds every push and PR to `personal` instead. It's a separate file so upstream's edits to `build.yml` never conflict.
    - Dependabot is off (`open-pull-requests-limit: 0` in `.github/dependabot.yml`): upstream's Dependabot bumps arrive through the sync, and ours would conflict with them in `pnpm-lock.yaml`.
-7. **Value refresh**: `.github/workflows/value-refresh.yml` runs `pnpm value:refresh` on the 1st and 15th and commits `values.json` to `personal`. No secrets needed. Run it by hand with `gh workflow run value-refresh.yml`.
+7. **Value refresh**: `.github/workflows/value-refresh.yml` runs `pnpm value:refresh` on the 1st and 15th and commits `values.json` and a compact history archive in `scripts/value/history/` to `personal`. No secrets needed. Run it by hand with `gh workflow run value-refresh.yml`.
    - A failed run usually means a new set's PackId is missing from `scripts/value/packs.py`.
    - The packs, rankings and trade pages show the data's age and turn amber after 21 days, which means the refresh has stopped.
 8. **Upstream sync**: `.github/workflows/upstream-sync.yml` (see [Staying up to date](#staying-up-to-date)) needs a repo secret `SYNC_TOKEN`: a fine-grained personal access token for this repo with **Contents** and **Workflows** read/write. Without it, the sync still works until upstream changes a file in `.github/workflows`, which the default token isn't allowed to push.
@@ -106,7 +106,7 @@ The repo's front page is `.github/README.md`, which GitHub shows instead of upst
 | pokemontcglivetrade.org | ☆☆ vote Elo; trade-board want/offer counts for all rarities | `pokemonvmdns.eastasia.cloudapp.azure.com/api/card-value/rankings?cardLevel=1..10` |
 | pokemon.eleet.dev | Wishlist / trade-list counts | `pokemon.eleet.dev/api/data` |
 
-- Raw snapshots are cached locally in `scripts/value/data/latest/` (gitignored, overwritten each run); only `frontend/assets/values.json` is committed so the repo doesn't accumulate raw API dumps.
+- Raw API responses are cached locally in `scripts/value/data/latest/` (gitignored, overwritten each run). Each run saves a lossless, deterministic gzipped CSV archive at `scripts/value/history/YYYY-MM-DD.csv.gz` (~46 KB/run, ~1.1 MB/year — ~31× smaller than the raw 1.44 MB JSON folders, ignored by Biome and Vercel). Rebuild `values.json` from any archived date with `pnpm value:refresh --offline [--date YYYY-MM-DD]`.
 - Adjusted Elo shrinks low-vote cards toward the ☆☆ mean by `votes / (votes + 200)`.
 - Demand is eleet wishlists per offer. Every page that ranks or compares it (Rankings, Trade flames and sort, trade check, "Sort by value") uses `demandScore`, which adds 200 phantom offers at the average ratio (`DEMAND_K`), so a new set's card with ~80 spares listed can't outrank thousands of trades on a lucky ratio. Card detail shows both the raw and the adjusted figure.
 - A same-art reprint (e.g. Deluxe A4b-1 Bulbasaur) shares its original's `internal_id` (A1-1), and eleet pools their numbers. `build_values.py` marks it `same_as: "A1-1"`; Most wanted ranks only the original.

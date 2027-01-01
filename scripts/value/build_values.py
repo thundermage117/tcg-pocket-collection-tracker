@@ -1,5 +1,5 @@
-"""Join the cached ranking + eleet snapshot (data/latest/) onto frontend/assets/cards.json
-and write frontend/assets/values.json, which the app bundles via lib/ValueDB.ts.
+"""Build frontend/assets/values.json from compact history archives (scripts/value/history/*.csv.gz),
+or archive the latest raw API fetch (data/latest/) into a new YYYY-MM-DD.csv.gz first.
 
 Per card (keyed by card_id, e.g. "A1-266"):
   demand, supply  trade-board want/offer counts (pokemontcglivetrade, all rarities)
@@ -11,6 +11,7 @@ Per card (keyed by card_id, e.g. "A1-266"):
   votes           vote count behind the Elo
   kind            full_art | trainer | rainbow
 """
+import argparse
 import collections
 import datetime
 import json
@@ -75,42 +76,59 @@ def pooled_reprints(cards):
     return {c['card_id']: first[c['internal_id']] for c in cards if first[c['internal_id']] != c['card_id']}
 
 
-def main():
-    cards = json.loads(CARDS.read_text())
-    cards_by_id = {c['card_id']: c for c in cards}
-    snapshot = snapshots.latest()
-    print(f'snapshot: {snapshot.name}')
+def archive_latest(date_str: str | None = None, snapshot_dir: pathlib.Path | None = None) -> pathlib.Path:
+    """Validate data/latest/ (or snapshot_dir) and write history/YYYY-MM-DD.csv.gz."""
+    snapshot = snapshot_dir or snapshots.LATEST
+    if not snapshot.is_dir():
+        sys.exit(f'No snapshot in {snapshot}; run without --offline')
     levels = load_rankings(snapshot)
     eleet = json.loads((snapshot / 'eleet.json').read_text())
+    archive = snapshots.write_history(date_str or datetime.date.today().isoformat(), levels, eleet)
+    print(f'archived {archive.relative_to(ROOT)} ({archive.stat().st_size / 1024:.1f} KB)')
+    return archive
+
+
+def build_from_history(history_file: pathlib.Path) -> None:
+    """Rebuild frontend/assets/values.json from a single history/YYYY-MM-DD.csv.gz archive."""
+    cards = json.loads(CARDS.read_text())
+    cards_by_id = {c['card_id']: c for c in cards}
+    date_str, rows = snapshots.read_history(history_file)
+    print(f'history: {history_file.name}')
 
     values = collections.defaultdict(dict)
     mismatched = []
-    for level, items in levels.items():
-        for i in items:
-            cid = f"{PACKS[i['PackId']]}-{i['CardNumber']}"
+    two_star_rows = []
+    for r in rows:
+        cid = r['card_id']
+        if r['lv']:
+            lv = int(r['lv'])
+            if lv == TWO_STAR_LEVEL:
+                two_star_rows.append(r)
             card = cards_by_id.get(cid)
             if card is None:
-                mismatched.append((cid, LEVELS[level], None))
-                continue
-            if card['rarity'] != LEVELS[level]:
-                # Sources occasionally disagree on a brand-new set's rarities; the number still matches
-                mismatched.append((cid, LEVELS[level], card['rarity']))
-            values[cid].update(demand=i['DemandCount'], supply=i['SupplyCount'])
+                mismatched.append((cid, LEVELS[lv], None))
+            else:
+                if card['rarity'] != LEVELS[lv]:
+                    # Sources occasionally disagree on a brand-new set's rarities; the number still matches
+                    mismatched.append((cid, LEVELS[lv], card['rarity']))
+                values[cid].update(demand=int(r['demand']), supply=int(r['supply']))
 
-    two_star = levels[TWO_STAR_LEVEL]
-    mu = sum(i['EloScore'] for i in two_star) / len(two_star)
-    for i in two_star:
-        cid = f"{PACKS[i['PackId']]}-{i['CardNumber']}"
+    mu = sum(float(r['elo']) for r in two_star_rows) / len(two_star_rows)
+    for r in two_star_rows:
+        cid = r['card_id']
         if cid in values:
-            v = i['VoteCount']
-            values[cid].update(elo=round(i['EloScore']), rank=i['Rank'], votes=v,
-                               adj=round(mu + (i['EloScore'] - mu) * v / (v + SHRINK_K)))
+            elo_f = float(r['elo'])
+            v = int(r['votes'])
+            values[cid].update(elo=round(elo_f), rank=int(r['rank']), votes=v,
+                               adj=round(mu + (elo_f - mu) * v / (v + SHRINK_K)))
     for cid, kind in classify_two_stars(cards_by_id, [c for c in values if 'elo' in values[c]]).items():
         values[cid]['kind'] = kind
 
-    for cid, e in eleet.items():
-        if cid in cards_by_id:
-            values[cid].update(e)
+    for r in rows:
+        cid = r['card_id']
+        if r['wish'] != '' and cid in cards_by_id:
+            values[cid].update(offers=int(r['offers']), wish=int(r['wish']))
+
     for cid, original in pooled_reprints(cards).items():
         values[cid]['same_as'] = original
 
@@ -119,13 +137,26 @@ def main():
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps({
-        'generated_at': datetime.date.today().isoformat(),
-        'two_star_count': len(two_star),
+        'generated_at': date_str,
+        'two_star_count': len(two_star_rows),
         'cards': dict(sorted(values.items())),
     }, ensure_ascii=False, separators=(',', ':')))
     n2 = sum('elo' in v for v in values.values())
     print(f'wrote {len(values)} cards ({n2} with ☆☆ Elo) to {OUT.relative_to(ROOT)}')
 
 
+def main(date_str: str | None = None):
+    if date_str:
+        history_file = snapshots.history_path(date_str)
+        if not history_file.is_file():
+            sys.exit(f'No history archive for {date_str}: {history_file}')
+    else:
+        history_file = snapshots.latest_history()
+    build_from_history(history_file)
+
+
 if __name__ == '__main__':
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--date', help='Snapshot date YYYY-MM-DD to rebuild from scripts/value/history/')
+    args = parser.parse_args()
+    main(date_str=args.date)

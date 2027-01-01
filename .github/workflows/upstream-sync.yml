@@ -106,12 +106,12 @@ jobs:
             exit 0
           fi
           if pnpm value:refresh; then
-            git add frontend/assets/values.json
+            git add frontend/assets/values.json scripts/value/history
             git diff --cached --quiet || git commit -m "chore: refresh value data"
           else
             echo "::warning::Value refresh failed (new PackId? see scripts/value/packs.py); merged without it."
             git checkout -- frontend/assets/values.json
-            git clean -fdq scripts/value/data
+            git clean -fdq scripts/value/data scripts/value/history
           fi
 
       - name: Push

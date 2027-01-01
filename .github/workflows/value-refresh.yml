@@ -1,7 +1,8 @@
 name: Refresh value data
 
-# Rebuilds frontend/assets/values.json (☆☆ Elo, trade demand, wishlists) twice a month and
-# commits it to personal; Vercel deploys the commit. Same as running `pnpm value:refresh`.
+# Rebuilds frontend/assets/values.json (☆☆ Elo, trade demand, wishlists) and appends a compact
+# gzipped CSV snapshot to scripts/value/history/ twice a month, committing both to personal;
+# Vercel deploys the commit. Same as running `pnpm value:refresh`.
 # If a new set's PackId is unknown, build_values.py stops and this run fails: add the line
 # to scripts/value/packs.py and re-run (Actions tab or `gh workflow run value-refresh.yml`).
 on:
@@ -45,7 +46,7 @@ jobs:
 
       - name: Commit and push
         run: |
-          git add frontend/assets/values.json
+          git add frontend/assets/values.json scripts/value/history
           if git diff --cached --quiet; then
             echo "No changes"
             exit 0

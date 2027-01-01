@@ -31,6 +31,7 @@ PACKS = {
     22: 'B4b',  # Deluxe Pack: Mega
     23: 'C1',   # Dual Fusion
     24: 'SP1',  # First Partners special pack
+    25: 'C2',   # Legend of the Silver Ocean
 }
 
 # CardLevel used by the ranking API -> rarity string used in cards.json
