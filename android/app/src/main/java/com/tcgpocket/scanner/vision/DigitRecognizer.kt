@@ -9,6 +9,13 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+data class DigitResult(
+    val count: Int?,
+    val minScore: Float,
+    val minMargin: Float,
+    val rawDebug: String,
+)
+
 /**
  * Pure-Kotlin 16x24 normalized cross-correlation digit template matcher (0–9).
  *
@@ -19,6 +26,11 @@ import kotlin.math.sqrt
  */
 class DigitRecognizer {
     fun recognizeCount(argb: IntArray, width: Int, height: Int, badge: DetectedBadge): Pair<Int?, String> {
+        val res = recognize(argb, width, height, badge)
+        return res.count to res.rawDebug
+    }
+
+    fun recognize(argb: IntArray, width: Int, height: Int, badge: DetectedBadge): DigitResult {
         val padX = 4
         val padY = 3
         val x1 = (badge.x1 + padX).coerceIn(0, width - 1)
@@ -27,7 +39,7 @@ class DigitRecognizer {
         val y2 = (badge.y2 - padY).coerceIn(y1 + 1, height)
         val cw = x2 - x1
         val ch = y2 - y1
-        if (cw <= 0 || ch <= 0) return null to "empty_crop"
+        if (cw <= 0 || ch <= 0) return DigitResult(null, 0f, 0f, "empty_crop")
 
         // Keep only columns where top 6px are mostly flat slate (drops tapered right border / sparkle glare).
         val topRows = min(6, ch)
@@ -114,7 +126,7 @@ class DigitRecognizer {
             }
         }
 
-        if (comps.isEmpty()) return null to "no_glyph"
+        if (comps.isEmpty()) return DigitResult(null, 0f, 0f, "no_glyph")
         comps.sortBy { it.x }
 
         // Require vertical alignment with the tallest component (filters stray glare / dots).
@@ -122,10 +134,12 @@ class DigitRecognizer {
         val tTop = tallest.y
         val tBot = tallest.y + tallest.h
         val aligned = comps.filter { abs(it.y - tTop) <= 6 && abs((it.y + it.h) - tBot) <= 6 }
-        if (aligned.isEmpty() || aligned.size > 3) return null to "bad_count:${aligned.size}"
+        if (aligned.isEmpty() || aligned.size > 3) return DigitResult(null, 0f, 0f, "bad_count:${aligned.size}")
 
         val digitsStr = StringBuilder(aligned.size)
         val debugParts = ArrayList<String>(aligned.size)
+        var minScore = 1f
+        var minMargin = 1f
 
         for (box in aligned) {
             val patch = FloatArray(box.w * box.h)
@@ -154,15 +168,17 @@ class DigitRecognizer {
                 }
             }
             val margin = bestScore - secondScore
+            if (bestScore < minScore) minScore = bestScore
+            if (margin < minMargin) minMargin = margin
             debugParts.add("$bestD(${"%.2f".format(bestScore)}/+${"%.2f".format(margin)})")
             if (bestD < 0 || bestScore < MIN_SCORE || margin < MIN_MARGIN) {
-                return null to "low_conf:${debugParts.joinToString(",")}"
+                return DigitResult(null, bestScore, margin, "low_conf:${debugParts.joinToString(",")}")
             }
             digitsStr.append(bestD)
         }
 
         val value = digitsStr.toString().toIntOrNull()?.takeIf { it in 0..999 }
-        return value to debugParts.joinToString(",")
+        return DigitResult(value, minScore, minMargin, debugParts.joinToString(","))
     }
 
     fun close() {

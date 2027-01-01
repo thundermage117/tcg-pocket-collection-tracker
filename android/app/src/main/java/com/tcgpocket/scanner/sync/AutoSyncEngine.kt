@@ -9,11 +9,16 @@ import com.tcgpocket.scanner.debug.CardDebugEntry
 import com.tcgpocket.scanner.debug.DebugRecorder
 import com.tcgpocket.scanner.vision.CardCandidate
 import com.tcgpocket.scanner.vision.CardMatch
+import com.tcgpocket.scanner.vision.DigitResult
 import com.tcgpocket.scanner.vision.ScanLayout
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -39,9 +44,17 @@ data class AmbiguousItem(
     val existingCounts: Map<Int, Int> = emptyMap(),
 )
 
+enum class PillScanPhase {
+    IDLE,
+    MOVING,
+    SCANNING,
+    PAGE_DONE,
+}
+
 data class ScannerUiState(
     val isOverlayRunning: Boolean = false,
     val isScanningPaused: Boolean = false,
+    val scanPhase: PillScanPhase = PillScanPhase.IDLE,
     val activeProfileLabel: String = "Main",
     val collectionCount: Int = 0,
     val isSyncing: Boolean = false,
@@ -70,6 +83,7 @@ class AutoSyncEngine(
     private val cacheDir: File? = null,
 ) {
     private val ambiguousDir: File? = cacheDir?.let { File(it, "ambiguous") }
+    private val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
     init {
         runCatching { ambiguousDir?.deleteRecursively() }
@@ -92,11 +106,18 @@ class AutoSyncEngine(
         _state.update { it.copy(catalogHashCount = count) }
     }
 
+    fun setScanPhase(phase: PillScanPhase) {
+        if (_state.value.scanPhase != phase) {
+            _state.update { it.copy(scanPhase = phase) }
+        }
+    }
+
     fun setOverlayRunning(running: Boolean) {
         _state.update {
             it.copy(
                 isOverlayRunning = running,
                 isScanningPaused = if (!running) false else it.isScanningPaused,
+                scanPhase = if (running) PillScanPhase.MOVING else PillScanPhase.IDLE,
             )
         }
         if (running) {
@@ -145,15 +166,19 @@ class AutoSyncEngine(
         }
     }
 
+    /**
+     * Processes one recognized frame and returns `true` if every non-occluded card
+     * is settled/confirmed (safe to mark this stationary page as `PAGE_DONE`).
+     */
     suspend fun processRecognizedFrame(
         argb: IntArray,
         width: Int,
         height: Int,
         layout: ScanLayout,
         elapsedMs: Long,
-        recognized: List<Triple<CardCandidate, Int?, String>>,
-    ) {
-        val profileEmail = sessionStore.activeProfileEmail() ?: return
+        recognized: List<Pair<CardCandidate, DigitResult>>,
+    ): Boolean {
+        val profileEmail = sessionStore.activeProfileEmail() ?: return false
         if (loadedProfileEmail != profileEmail) {
             refreshCollection(force = false)
         }
@@ -161,8 +186,11 @@ class AutoSyncEngine(
         val toSave = ArrayList<SyncDiffItem>()
         val debugEntries = ArrayList<CardDebugEntry>(recognized.size)
         var anyFlagged = false
+        var anyPendingOrTransientOcr = false
 
-        for ((cand, count, rawOcr) in recognized) {
+        for ((cand, digitRes) in recognized) {
+            val count = digitRes.count
+            val rawOcr = digitRes.rawDebug
             val top = cand.topMatches.first()
             var action = "unchanged"
             var flagged = false
@@ -170,6 +198,7 @@ class AutoSyncEngine(
             if (count == null) {
                 action = "ocr_failed"
                 flagged = true
+                anyPendingOrTransientOcr = true
             } else if (layout == ScanLayout.WONDER_FEED && count == 0) {
                 action = "ignored_feed_zero"
             } else if (cand.occludedSortBtn && layout == ScanLayout.BINDER) {
@@ -198,7 +227,8 @@ class AutoSyncEngine(
                 val existing = collection[top.internalId]
                 val prevCount = existing?.amountOwned ?: 0
                 if (count != prevCount) {
-                    val confirmed = if (layout == ScanLayout.BINDER) {
+                    val highConfDigit = digitRes.minScore >= HIGH_CONF_DIGIT_SCORE && digitRes.minMargin >= HIGH_CONF_DIGIT_MARGIN
+                    val confirmed = if (layout == ScanLayout.BINDER && !highConfDigit) {
                         val prevSeen = pendingBinderCounts[top.internalId]
                         if (prevSeen == count) {
                             pendingBinderCounts.remove(top.internalId)
@@ -208,6 +238,7 @@ class AutoSyncEngine(
                             false
                         }
                     } else {
+                        pendingBinderCounts.remove(top.internalId)
                         true
                     }
                     if (confirmed) {
@@ -225,6 +256,7 @@ class AutoSyncEngine(
                         action = "auto_saved"
                     } else {
                         action = "awaiting_confirm_frame"
+                        anyPendingOrTransientOcr = true
                     }
                 } else {
                     pendingBinderCounts.remove(top.internalId)
@@ -241,7 +273,7 @@ class AutoSyncEngine(
         // Deduplicate same-frame duplicate pulls (e.g. two Wimpods in one Wonder Pick)
         val deduped = toSave.distinctBy { it.internalId }
         if (deduped.isNotEmpty()) {
-            persistDiffs(profileEmail, deduped)
+            enqueuePersistDiffs(profileEmail, deduped)
         }
 
         debugRecorder.recordFrame(argb, width, height, layout, elapsedMs, debugEntries, anyFlagged)
@@ -251,40 +283,52 @@ class AutoSyncEngine(
                 cardsObserved = it.cardsObserved + recognized.size,
             )
         }
+        return recognized.isNotEmpty() && !anyPendingOrTransientOcr
     }
 
-    private suspend fun persistDiffs(profileEmail: String, diffs: List<SyncDiffItem>) {
+    /** Optimistically update UI/cache immediately and write to Supabase on a serialized IO thread. */
+    private fun enqueuePersistDiffs(profileEmail: String, diffs: List<SyncDiffItem>) {
+        val snapshot = diffs.associate { it.internalId to collection[it.internalId] }
+        for (d in diffs) {
+            val prev = collection[d.internalId]
+            collection[d.internalId] = CollectionEntry(
+                internalId = d.internalId,
+                amountOwned = d.newCount,
+                amountWanted = prev?.amountWanted,
+                collected = true,
+            )
+        }
+        lastSavedBatch = profileEmail to diffs
+        val toast = if (diffs.size == 1) {
+            val d = diffs.first()
+            "✓ ${d.name} ${d.previousCount}→${d.newCount}"
+        } else {
+            "✓ Synced ${diffs.size} cards"
+        }
+        _state.update {
+            it.copy(
+                isSyncing = true,
+                lastError = null,
+                collectionCount = collection.size,
+                lastToast = toast,
+                lastToastTimeMs = System.currentTimeMillis(),
+                recentDiffs = (diffs + it.recentDiffs).take(40),
+            )
+        }
+
         val updates = diffs.map { CardAmountUpdate(it.internalId, it.newCount, collected = true) }
-        _state.update { it.copy(isSyncing = true, lastError = null) }
-        runCatching {
-            supabase.upsertCards(profileEmail, updates, collection)
-            for (d in diffs) {
-                val prev = collection[d.internalId]
-                collection[d.internalId] = CollectionEntry(
-                    internalId = d.internalId,
-                    amountOwned = d.newCount,
-                    amountWanted = prev?.amountWanted,
-                    collected = true,
-                )
+        writeScope.launch {
+            runCatching {
+                supabase.upsertCards(profileEmail, updates, snapshot.mapValues { it.value ?: CollectionEntry(it.key, 0, null, false) })
+                _state.update { it.copy(isSyncing = false) }
+            }.onFailure { err ->
+                // Roll back optimistic cache entry if Supabase upsert failed
+                for (d in diffs) {
+                    val prev = snapshot[d.internalId]
+                    if (prev != null) collection[d.internalId] = prev else collection.remove(d.internalId)
+                }
+                _state.update { it.copy(isSyncing = false, lastError = err.message) }
             }
-            lastSavedBatch = profileEmail to diffs
-            val toast = if (diffs.size == 1) {
-                val d = diffs.first()
-                "✓ ${d.name} ${d.previousCount}→${d.newCount}"
-            } else {
-                "✓ Synced ${diffs.size} cards"
-            }
-            _state.update {
-                it.copy(
-                    isSyncing = false,
-                    collectionCount = collection.size,
-                    lastToast = toast,
-                    lastToastTimeMs = System.currentTimeMillis(),
-                    recentDiffs = (diffs + it.recentDiffs).take(40),
-                )
-            }
-        }.onFailure { err ->
-            _state.update { it.copy(isSyncing = false, lastError = err.message) }
         }
     }
 
@@ -334,7 +378,7 @@ class AutoSyncEngine(
             previousCollected = existing?.collected ?: false,
             layout = item.layout,
         )
-        persistDiffs(profileEmail, listOf(diff))
+        enqueuePersistDiffs(profileEmail, listOf(diff))
         deleteAmbiguousCrop(item)
         _state.update { it.copy(ambiguousQueue = it.ambiguousQueue.filterNot { q -> q.id == item.id }) }
         debugRecorder.recordEvent(
@@ -382,5 +426,7 @@ class AutoSyncEngine(
     companion object {
         const val AUTO_SAVE_MARGIN_THRESHOLD = 0.04f
         const val AMBIGUOUS_MARGIN_THRESHOLD = 0.04f
+        const val HIGH_CONF_DIGIT_SCORE = 0.88f
+        const val HIGH_CONF_DIGIT_MARGIN = 0.20f
     }
 }

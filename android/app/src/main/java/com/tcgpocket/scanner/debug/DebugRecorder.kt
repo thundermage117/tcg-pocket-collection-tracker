@@ -6,6 +6,10 @@ import com.tcgpocket.scanner.data.DebugCaptureMode
 import com.tcgpocket.scanner.data.SessionStore
 import com.tcgpocket.scanner.vision.CardCandidate
 import com.tcgpocket.scanner.vision.ScanLayout
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -13,6 +17,7 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Local toggleable debug capture for debugging edge cases from real phone scans.
@@ -27,6 +32,8 @@ class DebugRecorder(
 ) {
     private var currentSessionDir: File? = null
     private var frameCounter = 0
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val pendingWrites = AtomicInteger(0)
 
     val rootDir: File
         get() = File(context.getExternalFilesDir(null), "debug_sessions").apply { mkdirs() }
@@ -46,7 +53,6 @@ class DebugRecorder(
         pruneIfNeeded()
     }
 
-    @Synchronized
     fun recordFrame(
         argb: IntArray,
         width: Int,
@@ -58,16 +64,41 @@ class DebugRecorder(
     ) {
         val mode = sessionStore.debugMode
         if (mode == DebugCaptureMode.OFF) return
-        val dir = currentSessionDir ?: run {
-            startSession()
-            currentSessionDir
+        val dir = synchronized(this) {
+            currentSessionDir ?: run {
+                startSession()
+                currentSessionDir
+            }
         } ?: return
 
-        val saveImages = (mode == DebugCaptureMode.ALL_SETTLED) || (mode == DebugCaptureMode.FLAGGED_ONLY && hasFlagged)
-        val frameId = "frame_${(++frameCounter).toString().padStart(4, '0')}"
+        val wantImages = (mode == DebugCaptureMode.ALL_SETTLED) || (mode == DebugCaptureMode.FLAGGED_ONLY && hasFlagged)
+        val saveImages = wantImages && pendingWrites.get() < 2
+        val frameId = synchronized(this) { "frame_${(++frameCounter).toString().padStart(4, '0')}" }
+        val argbCopy = if (saveImages) argb.copyOf() else null
 
+        pendingWrites.incrementAndGet()
+        ioScope.launch {
+            try {
+                writeFrameSync(dir, frameId, argbCopy, width, height, layout, elapsedMs, entries, saveImages)
+            } finally {
+                pendingWrites.decrementAndGet()
+            }
+        }
+    }
+
+    private fun writeFrameSync(
+        dir: File,
+        frameId: String,
+        argb: IntArray?,
+        width: Int,
+        height: Int,
+        layout: ScanLayout,
+        elapsedMs: Long,
+        entries: List<CardDebugEntry>,
+        saveImages: Boolean,
+    ) {
         var frameFileName: String? = null
-        if (saveImages) {
+        if (saveImages && argb != null) {
             frameFileName = "$frameId.jpg"
             runCatching {
                 val bmp = Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888)
@@ -82,7 +113,7 @@ class DebugRecorder(
         val cardsJson = JSONArray()
         entries.forEachIndexed { idx, e ->
             var badgeFile: String? = null
-            if (e.flagged && saveImages) {
+            if (e.flagged && saveImages && argb != null) {
                 badgeFile = "${frameId}_c${idx}_badge.png"
                 runCatching {
                     val cropW = (e.candidate.badge.x2 - e.candidate.badge.x1).coerceAtLeast(1)

@@ -22,6 +22,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.MotionEvent
@@ -32,10 +33,12 @@ import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import com.tcgpocket.scanner.MainActivity
 import com.tcgpocket.scanner.ScannerApp
+import com.tcgpocket.scanner.sync.PillScanPhase
 import com.tcgpocket.scanner.vision.BadgeScanner
 import com.tcgpocket.scanner.vision.CardCandidate
 import com.tcgpocket.scanner.vision.CardCatalog
 import com.tcgpocket.scanner.vision.DigitRecognizer
+import com.tcgpocket.scanner.vision.DigitResult
 import com.tcgpocket.scanner.vision.ScanLayout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +64,7 @@ class ScannerOverlayService : Service() {
 
     private var windowManager: WindowManager? = null
     private var overlayRoot: LinearLayout? = null
+    private var pillView: LinearLayout? = null
     private var profileBtn: TextView? = null
     private var pauseBtn: TextView? = null
     private var statusText: TextView? = null
@@ -187,35 +191,69 @@ class ScannerOverlayService : Service() {
         captureLoopJob?.cancel()
         captureLoopJob = scope.launch {
             val recognizer = digitRecognizer ?: return@launch
+            var pageDone = false
+            var lastProfile = app.syncEngine.state.value.activeProfileLabel
+            var wasPaused = false
+
             while (isActive) {
-                delay(SAMPLE_INTERVAL_MS)
-                val cat = catalog ?: continue
-                if (app.syncEngine.state.value.isScanningPaused) continue
+                val loopStart = SystemClock.elapsedRealtime()
+                val curState = app.syncEngine.state.value
+                val cat = catalog
 
-                val argb = acquireLatestArgb() ?: continue
-                val thumb = BadgeScanner.computeMotionThumbnail(argb, captureW, captureH)
-                val mad = BadgeScanner.motionMad(prevMotionThumb, thumb)
-                prevMotionThumb = thumb
-                if (mad > MOTION_MAD_THRESHOLD) continue
-
-                val expFilter = app.sessionStore.expansionFilter
-                val frameResult = BadgeScanner.scanFrame(argb, captureW, captureH, cat, expFilter, overlayBounds)
-                if (frameResult.layout == ScanLayout.NONE || frameResult.candidates.isEmpty()) continue
-
-                val recognized = ArrayList<Triple<CardCandidate, Int?, String>>(frameResult.candidates.size)
-                for (cand in frameResult.candidates) {
-                    val (count, raw) = recognizer.recognizeCount(argb, captureW, captureH, cand.badge)
-                    recognized.add(Triple(cand, count, raw))
+                if (cat == null || curState.isScanningPaused) {
+                    if (curState.isScanningPaused) wasPaused = true
+                    delay(SAMPLE_INTERVAL_MS)
+                    continue
+                }
+                if (wasPaused || curState.activeProfileLabel != lastProfile) {
+                    wasPaused = false
+                    lastProfile = curState.activeProfileLabel
+                    pageDone = false
                 }
 
-                app.syncEngine.processRecognizedFrame(
-                    argb = argb,
-                    width = captureW,
-                    height = captureH,
-                    layout = frameResult.layout,
-                    elapsedMs = frameResult.elapsedMs,
-                    recognized = recognized,
-                )
+                val argb = acquireLatestArgb()
+                if (argb != null) {
+                    val thumb = BadgeScanner.computeMotionThumbnail(argb, captureW, captureH)
+                    val mad = BadgeScanner.motionMad(prevMotionThumb, thumb)
+                    prevMotionThumb = thumb
+
+                    if (mad > MOTION_MAD_THRESHOLD) {
+                        pageDone = false
+                        app.syncEngine.setScanPhase(PillScanPhase.MOVING)
+                    } else if (pageDone && mad < STATIONARY_MAD_THRESHOLD) {
+                        app.syncEngine.setScanPhase(PillScanPhase.PAGE_DONE)
+                    } else {
+                        if (mad >= STATIONARY_MAD_THRESHOLD) {
+                            pageDone = false
+                        }
+                        app.syncEngine.setScanPhase(PillScanPhase.SCANNING)
+                        val expFilter = app.sessionStore.expansionFilter
+                        val frameResult = BadgeScanner.scanFrame(argb, captureW, captureH, cat, expFilter, overlayBounds)
+                        if (frameResult.layout == ScanLayout.NONE || frameResult.candidates.isEmpty()) {
+                            app.syncEngine.setScanPhase(PillScanPhase.MOVING)
+                        } else {
+                            val recognized = ArrayList<Pair<CardCandidate, DigitResult>>(frameResult.candidates.size)
+                            for (cand in frameResult.candidates) {
+                                recognized.add(cand to recognizer.recognize(argb, captureW, captureH, cand.badge))
+                            }
+                            val confirmed = app.syncEngine.processRecognizedFrame(
+                                argb = argb,
+                                width = captureW,
+                                height = captureH,
+                                layout = frameResult.layout,
+                                elapsedMs = frameResult.elapsedMs,
+                                recognized = recognized,
+                            )
+                            if (confirmed) {
+                                pageDone = true
+                                app.syncEngine.setScanPhase(PillScanPhase.PAGE_DONE)
+                            }
+                        }
+                    }
+                }
+
+                val elapsed = SystemClock.elapsedRealtime() - loopStart
+                delay(maxOf(20L, SAMPLE_INTERVAL_MS - elapsed))
             }
         }
     }
@@ -266,14 +304,43 @@ class ScannerOverlayService : Service() {
                 mainHandler.post {
                     profileBtn?.text = if (st.activeProfileLabel == "Alt") "A" else "M"
                     profileBtn?.background = roundedBg(if (st.activeProfileLabel == "Alt") "#7C3AED" else "#2563EB", 12f)
-                    pauseBtn?.text = if (st.isScanningPaused) "▶" else "●"
-                    pauseBtn?.setTextColor(if (st.isScanningPaused) Color.parseColor("#FBBF24") else Color.parseColor("#34D399"))
+
+                    when {
+                        st.isScanningPaused -> {
+                            pauseBtn?.text = "▶"
+                            pauseBtn?.setTextColor(Color.parseColor("#FBBF24"))
+                            pillView?.background = pillBg("#E6111827", null)
+                        }
+                        st.scanPhase == PillScanPhase.PAGE_DONE -> {
+                            pauseBtn?.text = "●"
+                            pauseBtn?.setTextColor(Color.parseColor("#22C55E"))
+                            pillView?.background = pillBg("#E60F291E", "#22C55E")
+                        }
+                        st.scanPhase == PillScanPhase.SCANNING -> {
+                            pauseBtn?.text = "●"
+                            pauseBtn?.setTextColor(Color.parseColor("#38BDF8"))
+                            pillView?.background = pillBg("#E6111827", "#38BDF8")
+                        }
+                        st.scanPhase == PillScanPhase.MOVING -> {
+                            pauseBtn?.text = "●"
+                            pauseBtn?.setTextColor(Color.parseColor("#F59E0B"))
+                            pillView?.background = pillBg("#E6111827", null)
+                        }
+                        else -> {
+                            pauseBtn?.text = "●"
+                            pauseBtn?.setTextColor(Color.parseColor("#34D399"))
+                            pillView?.background = pillBg("#E6111827", null)
+                        }
+                    }
+
                     statusText?.text = when {
-                        st.isSyncing -> "Sync…"
-                        st.ambiguousQueue.isNotEmpty() -> "${st.ambiguousQueue.size}?"
                         st.isScanningPaused -> "Paused"
-                        st.recentDiffs.isNotEmpty() -> "✓ ${st.recentDiffs.size}"
-                        else -> "Watching"
+                        st.ambiguousQueue.isNotEmpty() -> "${st.ambiguousQueue.size}?"
+                        st.scanPhase == PillScanPhase.PAGE_DONE -> "Done"
+                        st.scanPhase == PillScanPhase.SCANNING -> "Scan…"
+                        st.scanPhase == PillScanPhase.MOVING -> "Scroll…"
+                        st.isSyncing -> "Sync…"
+                        else -> "Ready"
                     }
 
                     val toast = st.lastToast
@@ -324,10 +391,11 @@ class ScannerOverlayService : Service() {
         val pill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = roundedBg("#E6111827", 24f)
+            background = pillBg("#E6111827", null)
             setPadding(dp(6), dp(5), dp(8), dp(5))
             elevation = dp(6).toFloat()
         }
+        pillView = pill
 
         val pBtn = TextView(this).apply {
             text = if (app.sessionStore.isAltProfile) "A" else "M"
@@ -464,6 +532,15 @@ class ScannerOverlayService : Service() {
         overlayRoot = null
     }
 
+    private fun pillBg(fillHex: String, strokeHex: String?): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(Color.parseColor(fillHex))
+            cornerRadius = 24f * resources.displayMetrics.density
+            if (strokeHex != null) {
+                setStroke((1.5f * resources.displayMetrics.density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
+            }
+        }
+
     private fun roundedBg(hex: String, radiusDp: Float): GradientDrawable =
         GradientDrawable().apply {
             setColor(Color.parseColor(hex))
@@ -516,8 +593,9 @@ class ScannerOverlayService : Service() {
         const val ACTION_STOP = "com.tcgpocket.scanner.STOP"
         private const val CHANNEL_ID = "scanner_overlay"
         private const val NOTIF_ID = 42
-        private const val SAMPLE_INTERVAL_MS = 250L
+        private const val SAMPLE_INTERVAL_MS = 120L
         private const val MOTION_MAD_THRESHOLD = 6f
+        private const val STATIONARY_MAD_THRESHOLD = 1.5f
         private const val TOAST_DURATION_MS = 4500L
     }
 }
