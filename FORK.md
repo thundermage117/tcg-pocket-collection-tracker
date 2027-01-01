@@ -106,7 +106,7 @@ The repo's front page is `.github/README.md`, which GitHub shows instead of upst
 | pokemontcglivetrade.org | ☆☆ vote Elo; trade-board want/offer counts for all rarities | `pokemonvmdns.eastasia.cloudapp.azure.com/api/card-value/rankings?cardLevel=1..10` |
 | pokemon.eleet.dev | Wishlist / trade-list counts | `pokemon.eleet.dev/api/data` |
 
-- Raw snapshots are committed in `scripts/value/data/`. The app bundles `frontend/assets/values.json`, so there are no live calls.
+- Raw snapshots are cached locally in `scripts/value/data/latest/` (gitignored, overwritten each run); only `frontend/assets/values.json` is committed so the repo doesn't accumulate raw API dumps.
 - Adjusted Elo shrinks low-vote cards toward the ☆☆ mean by `votes / (votes + 200)`.
 - Demand is eleet wishlists per offer. Every page that ranks or compares it (Rankings, Trade flames and sort, trade check, "Sort by value") uses `demandScore`, which adds 200 phantom offers at the average ratio (`DEMAND_K`), so a new set's card with ~80 spares listed can't outrank thousands of trades on a lucky ratio. Card detail shows both the raw and the adjusted figure.
 - A same-art reprint (e.g. Deluxe A4b-1 Bulbasaur) shares its original's `internal_id` (A1-1), and eleet pools their numbers. `build_values.py` marks it `same_as: "A1-1"`; Most wanted ranks only the original.

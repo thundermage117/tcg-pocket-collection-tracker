@@ -1,4 +1,4 @@
-"""Join the newest ranking + eleet snapshot (data/snapshots/<date>/) onto frontend/assets/cards.json
+"""Join the cached ranking + eleet snapshot (data/latest/) onto frontend/assets/cards.json
 and write frontend/assets/values.json, which the app bundles via lib/ValueDB.ts.
 
 Per card (keyed by card_id, e.g. "A1-266"):

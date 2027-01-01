@@ -45,7 +45,7 @@ jobs:
 
       - name: Commit and push
         run: |
-          git add frontend/assets/values.json scripts/value/data
+          git add frontend/assets/values.json
           if git diff --cached --quiet; then
             echo "No changes"
             exit 0

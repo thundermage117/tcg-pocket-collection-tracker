@@ -1,17 +1,22 @@
-"""Dated snapshot folders: data/snapshots/YYYY-MM-DD/ holds eleet.json and rankings/lv{N}.json from one fetch."""
-import datetime
+"""Snapshot cache folder: data/latest/ holds the most recent eleet.json and rankings/lv{N}.json."""
 import pathlib
 
-DIR = pathlib.Path(__file__).resolve().parent / 'data' / 'snapshots'
+DATA_DIR = pathlib.Path(__file__).resolve().parent / 'data'
+LATEST = DATA_DIR / 'latest'
+LEGACY_DIR = DATA_DIR / 'snapshots'
 
 
 def today():
-    return DIR / datetime.date.today().isoformat()
+    """Always reuse a single data/latest/ folder so raw API dumps never pile up."""
+    return LATEST
 
 
 def latest():
-    """ISO dates sort as strings, so the last folder is the newest."""
-    dirs = sorted(d for d in DIR.iterdir() if d.is_dir())
-    if not dirs:
-        raise SystemExit(f'No snapshots in {DIR}; run without --offline')
-    return dirs[-1]
+    """Return data/latest/, falling back to the newest legacy dated snapshot if present."""
+    if LATEST.is_dir():
+        return LATEST
+    if LEGACY_DIR.is_dir():
+        dirs = sorted(d for d in LEGACY_DIR.iterdir() if d.is_dir())
+        if dirs:
+            return dirs[-1]
+    raise SystemExit(f'No snapshot in {LATEST}; run without --offline')

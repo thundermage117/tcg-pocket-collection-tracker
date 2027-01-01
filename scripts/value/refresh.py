@@ -1,10 +1,10 @@
 """Refresh value data: fetch fresh snapshots, then rebuild frontend/assets/values.json.
 
-Each fetch is kept in data/snapshots/<date>/ (a re-run the same day replaces that day's);
-the build always reads the newest one.
+Raw API responses are cached locally in data/latest/ (gitignored, overwritten each run)
+so raw snapshots never pile up in git.
 
 Run after merging a new set from upstream:  pnpm value:refresh
-Rebuild from the newest committed snapshot without fetching:  pnpm value:refresh --offline
+Rebuild from the local cached snapshot without fetching:  pnpm value:refresh --offline
 """
 import pathlib
 import sys
