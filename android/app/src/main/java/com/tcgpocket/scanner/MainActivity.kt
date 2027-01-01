@@ -79,8 +79,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.browser.customtabs.CustomTabColorSchemeParams
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import com.tcgpocket.scanner.capture.ScannerOverlayService
 import com.tcgpocket.scanner.data.DebugCaptureMode
@@ -97,21 +95,8 @@ import kotlinx.coroutines.withContext
 private fun openTracker(context: Context, url: String) {
     val candidate = url.trim().ifBlank { SessionStore.DEFAULT_TRACKER_URL }
     val cleanUrl = if (UrlValidator.isSafeHttpsUrl(candidate)) candidate else SessionStore.DEFAULT_TRACKER_URL
-    val uri = Uri.parse(cleanUrl)
     runCatching {
-        val params = CustomTabColorSchemeParams.Builder()
-            .setToolbarColor(0xFF181818.toInt())
-            .build()
-        val intent = CustomTabsIntent.Builder()
-            .setDefaultColorSchemeParams(params)
-            .setColorScheme(CustomTabsIntent.COLOR_SCHEME_DARK)
-            .setShowTitle(true)
-            .build()
-        intent.launchUrl(context, uri)
-    }.onFailure {
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-        }
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cleanUrl)))
     }
 }
 
@@ -238,15 +223,20 @@ private fun ScannerControlScreen(
         // 1. Compact Top Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     "TCG Pocket Scanner",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = ScannerColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     "Live Collection Sync",
@@ -254,29 +244,8 @@ private fun ScannerControlScreen(
                     color = ScannerColors.TextSecondary,
                 )
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = ScannerColors.SurfaceCard,
-                    border = BorderStroke(1.dp, ScannerColors.BorderSubtle),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable { openTracker(context, catalogUrl.ifBlank { SessionStore.DEFAULT_TRACKER_URL }) },
-                ) {
-                    Text(
-                        "Tracker ↗",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ScannerColors.TextPrimary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                }
-                if (signedInEmail != null) {
-                    StatusChip(isLive = uiState.isOverlayRunning)
-                }
+            if (signedInEmail != null) {
+                StatusChip(isLive = uiState.isOverlayRunning)
             }
         }
 
@@ -637,6 +606,20 @@ private fun ScannerControlScreen(
                         ErrorBanner(
                             message = it,
                             onRetry = { scope.launch { app.syncEngine.refreshCollection(force = true) } },
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = { openTracker(context, catalogUrl.ifBlank { SessionStore.DEFAULT_TRACKER_URL }) },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, ScannerColors.BorderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            "Open Web Tracker ↗",
+                            color = ScannerColors.TextPrimary,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
                 }
