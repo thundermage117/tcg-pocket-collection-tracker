@@ -403,11 +403,28 @@ class AutoSyncEngine(
         _state.update { it.copy(ambiguousQueue = emptyList()) }
     }
 
+    fun clearOnLogout() {
+        collection = HashMap()
+        loadedProfileEmail = null
+        pendingBinderCounts.clear()
+        ambiguousSeenKeys.clear()
+        lastSavedBatch = null
+        runCatching { ambiguousDir?.deleteRecursively() }
+        _state.update {
+            ScannerUiState(
+                activeProfileLabel = if (sessionStore.isAltProfile) "Alt" else "Main",
+                catalogHashCount = it.catalogHashCount,
+            )
+        }
+    }
+
     private fun saveAmbiguousCrop(itemId: String, cand: CardCandidate): String? {
         val dir = ambiguousDir ?: return null
+        val safeName = itemId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        if (safeName.isBlank()) return null
         return runCatching {
             dir.mkdirs()
-            val outFile = File(dir, "$itemId.jpg")
+            val outFile = File(dir, "$safeName.jpg")
             val bmp = Bitmap.createBitmap(cand.croppedArgb, cand.cropW, cand.cropH, Bitmap.Config.ARGB_8888)
             FileOutputStream(outFile).use { fos ->
                 bmp.compress(Bitmap.CompressFormat.JPEG, 85, fos)

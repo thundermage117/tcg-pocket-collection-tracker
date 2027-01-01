@@ -85,6 +85,7 @@ import androidx.core.content.ContextCompat
 import com.tcgpocket.scanner.capture.ScannerOverlayService
 import com.tcgpocket.scanner.data.DebugCaptureMode
 import com.tcgpocket.scanner.data.SessionStore
+import com.tcgpocket.scanner.data.UrlValidator
 import com.tcgpocket.scanner.ui.ProfilePalette
 import com.tcgpocket.scanner.ui.ProfilePalettes
 import com.tcgpocket.scanner.ui.ScannerColors
@@ -94,7 +95,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private fun openTracker(context: Context, url: String) {
-    val cleanUrl = url.trim().ifBlank { SessionStore.DEFAULT_TRACKER_URL }
+    val candidate = url.trim().ifBlank { SessionStore.DEFAULT_TRACKER_URL }
+    val cleanUrl = if (UrlValidator.isSafeHttpsUrl(candidate)) candidate else SessionStore.DEFAULT_TRACKER_URL
     val uri = Uri.parse(cleanUrl)
     runCatching {
         val params = CustomTabColorSchemeParams.Builder()
@@ -757,7 +759,7 @@ private fun ScannerControlScreen(
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         item.candidates.forEach { match ->
-                                            val refUrl = if (match.image.isNotBlank()) "$imageBaseUrl${match.image}" else ""
+                                            val refUrl = if (UrlValidator.isSafeRelativeImagePath(match.image)) "$imageBaseUrl${match.image}" else ""
                                             val refBmp by produceState<ImageBitmap?>(initialValue = null, refUrl) {
                                                 if (refUrl.isBlank()) return@produceState
                                                 val bytes = app.supabaseClient.fetchImageBytes(refUrl) ?: return@produceState
@@ -1132,6 +1134,7 @@ private fun ScannerControlScreen(
                                     onClick = {
                                         scope.launch {
                                             app.supabaseClient.logout()
+                                            app.syncEngine.clearOnLogout()
                                             signedInEmail = null
                                         }
                                     },

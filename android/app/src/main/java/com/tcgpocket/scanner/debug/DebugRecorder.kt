@@ -36,7 +36,13 @@ class DebugRecorder(
     private val pendingWrites = AtomicInteger(0)
 
     val rootDir: File
-        get() = File(context.getExternalFilesDir(null), "debug_sessions").apply { mkdirs() }
+        get() = File(context.getExternalFilesDir(null), "debug_sessions").apply {
+            mkdirs()
+            runCatching {
+                val nomedia = File(this, ".nomedia")
+                if (!nomedia.exists()) nomedia.createNewFile()
+            }
+        }
 
     val pullPathHint: String
         get() = "/sdcard/Android/data/${context.packageName}/files/debug_sessions/"

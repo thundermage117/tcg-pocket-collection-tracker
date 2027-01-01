@@ -10,7 +10,7 @@ enum class DebugCaptureMode(val wireName: String, val label: String) {
 
     companion object {
         fun fromWire(value: String?): DebugCaptureMode =
-            entries.firstOrNull { it.wireName == value } ?: ALL_SETTLED
+            entries.firstOrNull { it.wireName == value } ?: OFF
     }
 }
 
@@ -41,7 +41,7 @@ class SessionStore(context: Context) {
         set(value) = prefs.edit().putString(KEY_EXP_FILTER, value).apply()
 
     var debugMode: DebugCaptureMode
-        get() = DebugCaptureMode.fromWire(prefs.getString(KEY_DEBUG_MODE, DebugCaptureMode.ALL_SETTLED.wireName))
+        get() = DebugCaptureMode.fromWire(prefs.getString(KEY_DEBUG_MODE, DebugCaptureMode.OFF.wireName))
         set(value) = prefs.edit().putString(KEY_DEBUG_MODE, value.wireName).apply()
 
     var catalogBaseUrl: String
@@ -61,17 +61,28 @@ class SessionStore(context: Context) {
         set(value) = prefs.edit().putInt(KEY_OVERLAY_Y, value).apply()
 
     fun getAuthSession(): AuthSession? {
-        val access = prefs.getString(KEY_ACCESS_TOKEN, null) ?: return null
-        val refresh = prefs.getString(KEY_REFRESH_TOKEN, null) ?: return null
+        val rawAccess = prefs.getString(KEY_ACCESS_TOKEN, null) ?: return null
+        val rawRefresh = prefs.getString(KEY_REFRESH_TOKEN, null) ?: return null
         val email = prefs.getString(KEY_EMAIL, null) ?: return null
         val expiresAt = prefs.getLong(KEY_EXPIRES_AT, 0L)
-        return AuthSession(access, refresh, expiresAt, email)
+
+        val access = SecureTokenCipher.decrypt(rawAccess) ?: return null
+        val refresh = SecureTokenCipher.decrypt(rawRefresh) ?: return null
+        val session = AuthSession(access, refresh, expiresAt, email)
+
+        // Transparently migrate legacy plaintext tokens into Keystore-encrypted form.
+        if (!SecureTokenCipher.isEncrypted(rawAccess) || !SecureTokenCipher.isEncrypted(rawRefresh)) {
+            saveAuthSession(session)
+        }
+        return session
     }
 
     fun saveAuthSession(session: AuthSession) {
+        val encAccess = SecureTokenCipher.encrypt(session.accessToken)
+        val encRefresh = SecureTokenCipher.encrypt(session.refreshToken)
         prefs.edit()
-            .putString(KEY_ACCESS_TOKEN, session.accessToken)
-            .putString(KEY_REFRESH_TOKEN, session.refreshToken)
+            .putString(KEY_ACCESS_TOKEN, encAccess)
+            .putString(KEY_REFRESH_TOKEN, encRefresh)
             .putLong(KEY_EXPIRES_AT, session.expiresAtEpochSec)
             .putString(KEY_EMAIL, session.email)
             .apply()

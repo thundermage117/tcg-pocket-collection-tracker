@@ -33,6 +33,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import com.tcgpocket.scanner.MainActivity
+import com.tcgpocket.scanner.R
 import com.tcgpocket.scanner.ScannerApp
 import com.tcgpocket.scanner.sync.PillScanPhase
 import com.tcgpocket.scanner.vision.BadgeScanner
@@ -735,7 +736,7 @@ class ScannerOverlayService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("TCG Pocket Scanner active")
             .setContentText("Watching cards for $profileLabel")
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setSmallIcon(R.drawable.ic_stat_scanner)
             .setContentIntent(openIntent)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopIntent)
             .setOngoing(true)
