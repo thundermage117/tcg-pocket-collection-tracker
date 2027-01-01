@@ -85,6 +85,11 @@ class ScannerOverlayService : Service() {
     @Volatile
     private var isAutoHidden = false
 
+    private val readerLock = Any()
+
+    @Volatile
+    private var isStopping = false
+
     private var captureW = 0
     private var captureH = 0
     private var captureDpi = 0
@@ -146,6 +151,7 @@ class ScannerOverlayService : Service() {
     @Suppress("DEPRECATION")
     private fun startProjection(resultCode: Int, data: Intent) {
         stopProjection()
+        isStopping = false
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val projection = mpm.getMediaProjection(resultCode, data) ?: run {
             stopSelf()
@@ -171,31 +177,36 @@ class ScannerOverlayService : Service() {
         captureH = metrics.heightPixels
         captureDpi = metrics.densityDpi
 
-        val reader = ImageReader.newInstance(captureW, captureH, PixelFormat.RGBA_8888, 2)
-        imageReader = reader
-        virtualDisplay = projection.createVirtualDisplay(
-            "TcgPocketScanner",
-            captureW,
-            captureH,
-            captureDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            reader.surface,
-            null,
-            null,
-        )
+        synchronized(readerLock) {
+            val reader = ImageReader.newInstance(captureW, captureH, PixelFormat.RGBA_8888, 2)
+            imageReader = reader
+            virtualDisplay = projection.createVirtualDisplay(
+                "TcgPocketScanner",
+                captureW,
+                captureH,
+                captureDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.surface,
+                null,
+                null,
+            )
+        }
     }
 
     private fun stopProjection() {
+        isStopping = true
         captureLoopJob?.cancel()
         captureLoopJob = null
-        virtualDisplay?.release()
-        virtualDisplay = null
-        imageReader?.close()
-        imageReader = null
-        mediaProjection?.stop()
-        mediaProjection = null
-        reusableArgb = null
-        reusableRowBytes = null
+        synchronized(readerLock) {
+            virtualDisplay?.release()
+            virtualDisplay = null
+            imageReader?.close()
+            imageReader = null
+            mediaProjection?.stop()
+            mediaProjection = null
+            reusableArgb = null
+            reusableRowBytes = null
+        }
     }
 
     private fun startCaptureLoop() {
@@ -283,54 +294,61 @@ class ScannerOverlayService : Service() {
      * Uses a fast `IntBuffer` R<->B swap path when row stride is tightly packed.
      */
     private fun acquireLatestArgb(): IntArray? {
-        val reader = imageReader ?: return null
-        val image = try {
-            reader.acquireLatestImage()
-        } catch (_: Exception) {
-            null
-        } ?: return null
+        synchronized(readerLock) {
+            if (isStopping) return null
+            val reader = imageReader ?: return null
+            val image = try {
+                reader.acquireLatestImage()
+            } catch (_: Exception) {
+                null
+            } ?: return null
 
-        return try {
-            val plane = image.planes[0]
-            val buffer = plane.buffer
-            val pixelStride = plane.pixelStride
-            val rowStride = plane.rowStride
-            val w = image.width
-            val h = image.height
-            val totalPx = w * h
-            val out = reusableArgb?.takeIf { it.size == totalPx } ?: IntArray(totalPx).also { reusableArgb = it }
-            buffer.rewind()
+            return try {
+                val plane = image.planes[0]
+                val buffer = plane.buffer
+                val pixelStride = plane.pixelStride
+                val rowStride = plane.rowStride
+                val w = image.width
+                val h = image.height
+                val totalPx = w * h
+                val out = reusableArgb?.takeIf { it.size == totalPx } ?: IntArray(totalPx).also { reusableArgb = it }
+                buffer.rewind()
 
-            if (pixelStride == 4 && rowStride == w * 4) {
-                buffer.order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(out, 0, totalPx)
-                for (i in 0 until totalPx) {
-                    val px = out[i]
-                    out[i] = (px and 0xFF00FF00.toInt()) or
-                        ((px and 0xFF) shl 16) or
-                        ((px ushr 16) and 0xFF) or
-                        0xFF000000.toInt()
-                }
-            } else {
-                val rowBytes = reusableRowBytes?.takeIf { it.size >= rowStride }
-                    ?: ByteArray(rowStride).also { reusableRowBytes = it }
-                for (y in 0 until h) {
-                    val readLen = minOf(rowStride, buffer.remaining())
-                    if (readLen <= 0) break
-                    buffer.get(rowBytes, 0, readLen)
-                    val dstOff = y * w
-                    var bytePos = 0
-                    for (x in 0 until w) {
-                        val r = rowBytes[bytePos].toInt() and 0xFF
-                        val g = rowBytes[bytePos + 1].toInt() and 0xFF
-                        val b = rowBytes[bytePos + 2].toInt() and 0xFF
-                        out[dstOff + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-                        bytePos += pixelStride
+                if (pixelStride == 4 && rowStride == w * 4) {
+                    buffer.order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(out, 0, totalPx)
+                    for (i in 0 until totalPx) {
+                        val px = out[i]
+                        out[i] = (px and 0xFF00FF00.toInt()) or
+                            ((px and 0xFF) shl 16) or
+                            ((px ushr 16) and 0xFF) or
+                            0xFF000000.toInt()
+                    }
+                } else {
+                    val rowBytes = reusableRowBytes?.takeIf { it.size >= rowStride }
+                        ?: ByteArray(rowStride).also { reusableRowBytes = it }
+                    for (y in 0 until h) {
+                        val readLen = minOf(rowStride, buffer.remaining())
+                        if (readLen <= 0) break
+                        buffer.get(rowBytes, 0, readLen)
+                        val dstOff = y * w
+                        var bytePos = 0
+                        for (x in 0 until w) {
+                            val r = rowBytes[bytePos].toInt() and 0xFF
+                            val g = rowBytes[bytePos + 1].toInt() and 0xFF
+                            val b = rowBytes[bytePos + 2].toInt() and 0xFF
+                            out[dstOff + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                            bytePos += pixelStride
+                        }
                     }
                 }
+                out
+            } catch (_: IllegalStateException) {
+                null
+            } catch (_: Exception) {
+                null
+            } finally {
+                runCatching { image.close() }
             }
-            out
-        } finally {
-            image.close()
         }
     }
 
