@@ -76,6 +76,9 @@ class ScannerOverlayService : Service() {
     private var stateObserverJob: Job? = null
     private var prevMotionThumb: ByteArray? = null
 
+    @Volatile
+    private var overlayBounds: IntArray? = null
+
     private var captureW = 0
     private var captureH = 0
     private var captureDpi = 0
@@ -196,13 +199,12 @@ class ScannerOverlayService : Service() {
                 if (mad > MOTION_MAD_THRESHOLD) continue
 
                 val expFilter = app.sessionStore.expansionFilter
-                val frameResult = BadgeScanner.scanFrame(argb, captureW, captureH, cat, expFilter)
+                val frameResult = BadgeScanner.scanFrame(argb, captureW, captureH, cat, expFilter, overlayBounds)
                 if (frameResult.layout == ScanLayout.NONE || frameResult.candidates.isEmpty()) continue
 
                 val recognized = ArrayList<Triple<CardCandidate, Int?, String>>(frameResult.candidates.size)
                 for (cand in frameResult.candidates) {
-                    val prepared = BadgeScanner.prepareBadgeOcrImage(argb, captureW, captureH, cand.badge)
-                    val (count, raw) = recognizer.recognizeCount(prepared)
+                    val (count, raw) = recognizer.recognizeCount(argb, captureW, captureH, cand.badge)
                     recognized.add(Triple(cand, count, raw))
                 }
 
@@ -279,10 +281,12 @@ class ScannerOverlayService : Service() {
                     if (toast != null && age < TOAST_DURATION_MS) {
                         toastText?.text = toast
                         toastRow?.visibility = View.VISIBLE
+                        overlayRoot?.post { refreshOverlayBounds() }
                         mainHandler.removeCallbacks(hideToastRunnable)
                         mainHandler.postDelayed(hideToastRunnable, TOAST_DURATION_MS - age)
                     } else {
                         toastRow?.visibility = View.GONE
+                        overlayRoot?.post { refreshOverlayBounds() }
                     }
                 }
             }
@@ -291,6 +295,18 @@ class ScannerOverlayService : Service() {
 
     private val hideToastRunnable = Runnable {
         toastRow?.visibility = View.GONE
+        overlayRoot?.post { refreshOverlayBounds() }
+    }
+
+    private fun refreshOverlayBounds() {
+        val root = overlayRoot ?: run {
+            overlayBounds = null
+            return
+        }
+        if (root.width <= 0 || root.height <= 0) return
+        val loc = IntArray(2)
+        root.getLocationOnScreen(loc)
+        overlayBounds = intArrayOf(loc[0], loc[1], loc[0] + root.width, loc[1] + root.height)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -404,7 +420,7 @@ class ScannerOverlayService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = dp(16)
-            y = dp(90)
+            y = dp(34) // sits cleanly above the card grid header
         }
 
         // Allow dragging the pill anywhere on screen
@@ -431,6 +447,7 @@ class ScannerOverlayService : Service() {
                         params.x = startX + dx.toInt()
                         params.y = startY + dy.toInt()
                         wm.updateViewLayout(root, params)
+                        root.post { refreshOverlayBounds() }
                     }
                     dragging
                 }
@@ -438,12 +455,15 @@ class ScannerOverlayService : Service() {
             }
         }
 
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refreshOverlayBounds() }
         wm.addView(root, params)
         overlayRoot = root
+        root.post { refreshOverlayBounds() }
     }
 
     private fun removeOverlay() {
         mainHandler.removeCallbacks(hideToastRunnable)
+        overlayBounds = null
         overlayRoot?.let { runCatching { windowManager?.removeView(it) } }
         overlayRoot = null
     }

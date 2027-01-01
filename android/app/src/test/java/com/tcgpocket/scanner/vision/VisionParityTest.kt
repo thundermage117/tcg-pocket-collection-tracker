@@ -61,6 +61,7 @@ class VisionParityTest {
 
         val scratchDir = File("/Users/abhin/.gemini/antigravity/brain/dc24560f-a8e0-4a7b-8de0-0c366eab9400/scratch")
         assumeTrue("Local scratch frames not present", scratchDir.exists())
+        val ocr = DigitRecognizer()
 
         // 1. Binder 3-col (f_0225.png)
         val fBinder = File(scratchDir, "f_0225.png")
@@ -69,8 +70,14 @@ class VisionParityTest {
             val res = BadgeScanner.scanFrame(argb, w, h, catalog)
             println("f_0225.png: layout=${res.layout} cardW=${res.cardWidth} cards=${res.candidates.size} ms=${res.elapsedMs}")
             assertEquals(ScanLayout.BINDER, res.layout)
-            val ids = res.candidates.map { it.topMatches.first().cardId }
-            assertEquals(listOf("C2-4", "C2-5", "C2-6", "C2-7", "C2-8", "C2-9", "C2-10", "C2-11", "C2-12"), ids)
+            assertEquals(
+                listOf("C2-4", "C2-5", "C2-6", "C2-7", "C2-8", "C2-9", "C2-10", "C2-11", "C2-12"),
+                res.candidates.map { it.topMatches.first().cardId },
+            )
+            assertEquals(
+                listOf(6, 2, 3, 5, 7, 4, 5, 8, 6),
+                res.candidates.map { ocr.recognizeCount(argb, w, h, it.badge).first },
+            )
         }
 
         // 2. Pack Opening Results (f_0100.png)
@@ -80,8 +87,14 @@ class VisionParityTest {
             val res = BadgeScanner.scanFrame(argb, w, h, catalog)
             println("f_0100.png: layout=${res.layout} cardW=${res.cardWidth} cards=${res.candidates.size} ms=${res.elapsedMs}")
             assertEquals(ScanLayout.PACK, res.layout)
-            val ids = res.candidates.map { it.topMatches.first().cardId }
-            assertEquals(listOf("C2-59", "C2-29", "C2-45", "C2-41", "C2-3"), ids)
+            assertEquals(
+                listOf("C2-59", "C2-29", "C2-45", "C2-41", "C2-3"),
+                res.candidates.map { it.topMatches.first().cardId },
+            )
+            assertEquals(
+                listOf(8, 11, 10, 2, 5),
+                res.candidates.map { ocr.recognizeCount(argb, w, h, it.badge).first },
+            )
         }
 
         // 3. Wonder Pick Results (f_0306_b.png)
@@ -91,8 +104,14 @@ class VisionParityTest {
             val res = BadgeScanner.scanFrame(argb, w, h, catalog)
             println("f_0306_b.png: layout=${res.layout} cardW=${res.cardWidth} cards=${res.candidates.size} ms=${res.elapsedMs}")
             assertEquals(ScanLayout.WONDER_RESULT, res.layout)
-            val ids = res.candidates.map { it.topMatches.first().cardId }
-            assertEquals(listOf("C2-7", "C2-84", "C2-13", "C2-7", "C2-34"), ids)
+            assertEquals(
+                listOf("C2-7", "C2-84", "C2-13", "C2-7", "C2-34"),
+                res.candidates.map { it.topMatches.first().cardId },
+            )
+            assertEquals(
+                listOf(5, 6, 6, 5, 7),
+                res.candidates.map { ocr.recognizeCount(argb, w, h, it.badge).first },
+            )
         }
 
         // 4. Wonder Pick Feed (f_0313.png)
@@ -102,8 +121,67 @@ class VisionParityTest {
             val res = BadgeScanner.scanFrame(argb, w, h, catalog)
             println("f_0313.png: layout=${res.layout} cardW=${res.cardWidth} cards=${res.candidates.size} ms=${res.elapsedMs}")
             assertEquals(ScanLayout.WONDER_FEED, res.layout)
+            assertEquals(
+                listOf("C2-11", "C2-45", "C2-48", "C2-74", "C2-81"),
+                res.candidates.map { it.topMatches.first().cardId },
+            )
+            assertEquals(
+                listOf(8, 10, 4, 10, 7),
+                res.candidates.map { ocr.recognizeCount(argb, w, h, it.badge).first },
+            )
+        }
+
+        // 5. High-count 2-digit badges (frames_highcount/frame_006.jpg)
+        val fHigh = File(scratchDir, "frames_highcount/frame_006.jpg")
+        if (fHigh.exists()) {
+            val (argb, w, h) = loadImageArgb(fHigh)
+            val res = BadgeScanner.scanFrame(argb, w, h, catalog)
+            println("frame_006.jpg: layout=${res.layout} cards=${res.candidates.size}")
+            assertEquals(ScanLayout.BINDER, res.layout)
+            assertEquals(
+                listOf(37, 33, 31, 30, 29, 28, 27, 27, 26),
+                res.candidates.map { ocr.recognizeCount(argb, w, h, it.badge).first },
+            )
+        }
+    }
+
+    @Test
+    fun phoneDebugFramesMatchIdsCountsAndSkipOverlay() {
+        val catalog = loadCatalog()
+        val phoneDir = File(repoRoot, "android-scanner-poc/out/phone_debug/20270101_113314")
+        assumeTrue("Phone debug capture not present", phoneDir.exists())
+        val ocr = DigitRecognizer()
+
+        // frame_0005.jpg: simulated floating pill over Braixen (top-left) skips it cleanly; rest 100% exact
+        val f05 = File(phoneDir, "frame_0005.jpg")
+        if (f05.exists()) {
+            val (argb, w, h) = loadImageArgb(f05)
+            val pillRect = intArrayOf(40, 350, 360, 620)
+            val res = BadgeScanner.scanFrame(argb, w, h, catalog, excludeRect = pillRect)
             val ids = res.candidates.map { it.topMatches.first().cardId }
-            assertEquals(listOf("C2-11", "C2-45", "C2-48", "C2-74", "C2-81"), ids)
+            val counts = res.candidates.map { ocr.recognizeCount(argb, w, h, it.badge).first }
+            println("phone frame_0005: ids=$ids counts=$counts")
+            assertEquals(
+                listOf("C2-14", "C2-15", "C2-16", "C2-17", "C2-18", "C2-19", "C2-20", "C2-21"),
+                ids,
+            )
+            assertEquals(listOf(1, 5, 7, 8, 9, 4, 8, 2), counts)
+        }
+
+        // frame_0021.jpg: simulated floating pill over Dreepy (top-left) skips it cleanly; rest 100% exact
+        val f21 = File(phoneDir, "frame_0021.jpg")
+        if (f21.exists()) {
+            val (argb, w, h) = loadImageArgb(f21)
+            val pillRect = intArrayOf(40, 350, 380, 520)
+            val res = BadgeScanner.scanFrame(argb, w, h, catalog, excludeRect = pillRect)
+            val ids = res.candidates.map { it.topMatches.first().cardId }
+            val counts = res.candidates.map { ocr.recognizeCount(argb, w, h, it.badge).first }
+            println("phone frame_0021: ids=$ids counts=$counts")
+            assertEquals(
+                listOf("C2-74", "C2-75", "C2-76", "C2-77", "C2-78", "C2-79", "C2-80", "C2-81", "C2-82", "C2-83", "C2-84"),
+                ids,
+            )
+            assertEquals(listOf(10, 2, 7, 6, 6, 2, 8, 7, 3, 4, 6), counts)
         }
     }
 

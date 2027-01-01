@@ -43,12 +43,6 @@ data class FrameScanResult(
     val elapsedMs: Long,
 )
 
-data class PreparedOcrImage(
-    val argb: IntArray,
-    val width: Int,
-    val height: Int,
-)
-
 /**
  * Pure-Kotlin port of `android-scanner-poc/scanner.py` (`mode="auto"`).
  *
@@ -83,6 +77,7 @@ object BadgeScanner {
         height: Int,
         catalog: CardCatalog,
         expansionFilter: String? = null,
+        excludeRect: IntArray? = null,
     ): FrameScanResult {
         val t0 = System.nanoTime()
         val sy = height / REF_H
@@ -112,6 +107,11 @@ object BadgeScanner {
             val cw = x2 - x1
             val ch = y2 - y1
             if (cw < minW || ch < minH) continue
+
+            // Skip cards overlapped by our own floating pill / toast so it never creates false matches.
+            if (excludeRect != null && excludeRect.size == 4 && overlapsRect(x1, y1, x2, y2, excludeRect, sx, sy)) {
+                continue
+            }
 
             val crop = extractCrop(argb, width, x1, y1, cw, ch)
             val masked = maskBadgeRegion(
@@ -453,142 +453,13 @@ object BadgeScanner {
         return (ix2 - ix1) * (iy2 - iy1) > 500.0 * sx * sy
     }
 
-    /**
-     * Prepare a crisp black-on-white padded ARGB image of the badge digits for ML Kit OCR.
-     * Filters out non-white elements like the small yellow indicator dot on Wonder Pick badges.
-     */
-    fun prepareBadgeOcrImage(argb: IntArray, width: Int, height: Int, badge: DetectedBadge): PreparedOcrImage {
-        val padX = 4
-        val padY = 3
-        val x1 = (badge.x1 + padX).coerceIn(0, width - 1)
-        val y1 = (badge.y1 + padY).coerceIn(0, height - 1)
-        val x2 = (badge.x2 - padX).coerceIn(x1 + 1, width)
-        val y2 = (badge.y2 - padY).coerceIn(y1 + 1, height)
-        val cw = x2 - x1
-        val ch = y2 - y1
-
-        // Keep only columns where top 6px are mostly flat slate (drops tapered right border / foil glare).
-        val topRows = min(6, ch)
-        var validStart = -1
-        var validEnd = -1
-        for (x in 0 until cw) {
-            var slateTop = 0
-            for (y in 0 until topRows) {
-                val px = argb[(y1 + y) * width + (x1 + x)]
-                if (abs(((px ushr 16) and 0xFF) - SLATE_R) <= 20 &&
-                    abs(((px ushr 8) and 0xFF) - SLATE_G) <= 20 &&
-                    abs((px and 0xFF) - SLATE_B) <= 20
-                ) {
-                    slateTop++
-                }
-            }
-            if (slateTop.toFloat() / topRows.toFloat() > 0.35f) {
-                if (validStart == -1) validStart = x
-                validEnd = x + 1
-            }
-        }
-        val vx0 = if (validEnd - validStart >= 20) validStart else 0
-        val vx1 = if (validEnd - validStart >= 20) validEnd else cw
-        val vw = vx1 - vx0
-
-        // Threshold white digit pixels (lum > 165 AND low saturation so yellow dots are rejected).
-        val glyphMask = BooleanArray(vw * ch)
-        for (y in 0 until ch) {
-            val srcOff = (y1 + y) * width + x1 + vx0
-            val dstOff = y * vw
-            for (x in 0 until vw) {
-                val px = argb[srcOff + x]
-                val r = (px ushr 16) and 0xFF
-                val g = (px ushr 8) and 0xFF
-                val b = px and 0xFF
-                val lum = (r * 77 + g * 150 + b * 29) ushr 8
-                val sat = max(r, max(g, b)) - min(r, min(g, b))
-                if (lum > 165 && sat < 55) {
-                    glyphMask[dstOff + x] = true
-                }
-            }
-        }
-
-        // Remove tiny noise specks and locate tight bounding box of digit glyphs.
-        val bh = max(1, badge.y2 - badge.y1)
-        val minGlyphH = max(10, (bh * 0.26).roundToInt())
-        val minGlyphArea = max(25, (bh * 0.75).roundToInt())
-        val keep = BooleanArray(vw * ch)
-        val visited = BooleanArray(vw * ch)
-        val q = IntArray(vw * ch)
-        val comp = IntArray(vw * ch)
-
-        var gMinX = vw
-        var gMaxX = -1
-        var gMinY = ch
-        var gMaxY = -1
-
-        for (i in glyphMask.indices) {
-            if (!glyphMask[i] || visited[i]) continue
-            var head = 0
-            var tail = 0
-            var cLen = 0
-            q[tail++] = i
-            visited[i] = true
-            var minX = i % vw
-            var maxX = minX
-            var minY = i / vw
-            var maxY = minY
-            while (head < tail) {
-                val cur = q[head++]
-                comp[cLen++] = cur
-                val cx = cur % vw
-                val cy = cur / vw
-                if (cx < minX) minX = cx
-                if (cx > maxX) maxX = cx
-                if (cy < minY) minY = cy
-                if (cy > maxY) maxY = cy
-                if (cx > 0 && glyphMask[cur - 1] && !visited[cur - 1]) { visited[cur - 1] = true; q[tail++] = cur - 1 }
-                if (cx + 1 < vw && glyphMask[cur + 1] && !visited[cur + 1]) { visited[cur + 1] = true; q[tail++] = cur + 1 }
-                if (cy > 0 && glyphMask[cur - vw] && !visited[cur - vw]) { visited[cur - vw] = true; q[tail++] = cur - vw }
-                if (cy + 1 < ch && glyphMask[cur + vw] && !visited[cur + vw]) { visited[cur + vw] = true; q[tail++] = cur + vw }
-            }
-            val cwComp = maxX - minX + 1
-            val chComp = maxY - minY + 1
-            if (chComp >= minGlyphH && cLen >= minGlyphArea && cwComp <= (vw * 0.8).toInt()) {
-                for (ci in 0 until cLen) keep[comp[ci]] = true
-                if (minX < gMinX) gMinX = minX
-                if (maxX > gMaxX) gMaxX = maxX
-                if (minY < gMinY) gMinY = minY
-                if (maxY > gMaxY) gMaxY = maxY
-            }
-        }
-
-        if (gMaxX < gMinX) {
-            return PreparedOcrImage(IntArray(64 * 64) { 0xFFFFFFFF.toInt() }, 64, 64)
-        }
-
-        val tightW = gMaxX - gMinX + 1
-        val tightH = gMaxY - gMinY + 1
-        // 2× nearest-ish crisp scale + generous white margin for ML Kit single-digit reliability.
-        val scaleOut = 2
-        val padOutX = 28
-        val padOutY = 24
-        val outW = tightW * scaleOut + padOutX * 2
-        val outH = tightH * scaleOut + padOutY * 2
-        val outArgb = IntArray(outW * outH) { 0xFFFFFFFF.toInt() }
-
-        for (y in 0 until tightH) {
-            val srcRow = (gMinY + y) * vw + gMinX
-            for (x in 0 until tightW) {
-                if (keep[srcRow + x]) {
-                    val ox0 = padOutX + x * scaleOut
-                    val oy0 = padOutY + y * scaleOut
-                    for (sy in 0 until scaleOut) {
-                        val dstOff = (oy0 + sy) * outW + ox0
-                        for (sx in 0 until scaleOut) {
-                            outArgb[dstOff + sx] = 0xFF000000.toInt()
-                        }
-                    }
-                }
-            }
-        }
-        return PreparedOcrImage(outArgb, outW, outH)
+    private fun overlapsRect(x1: Int, y1: Int, x2: Int, y2: Int, rect: IntArray, sx: Double, sy: Double): Boolean {
+        val ix1 = max(x1, rect[0])
+        val iy1 = max(y1, rect[1])
+        val ix2 = min(x2, rect[2])
+        val iy2 = min(y2, rect[3])
+        if (ix2 <= ix1 || iy2 <= iy1) return false
+        return (ix2 - ix1).toDouble() * (iy2 - iy1).toDouble() > 200.0 * sx * sy
     }
 
     /** Separable 1D dilate + erode for fast morphological closing on a boolean mask. */
