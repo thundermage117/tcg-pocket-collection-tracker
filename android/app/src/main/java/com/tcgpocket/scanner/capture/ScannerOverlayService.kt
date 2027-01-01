@@ -213,7 +213,7 @@ class ScannerOverlayService : Service() {
 
                 val argb = acquireLatestArgb()
                 if (argb != null) {
-                    val thumb = BadgeScanner.computeMotionThumbnail(argb, captureW, captureH)
+                    val thumb = BadgeScanner.computeMotionThumbnail(argb, captureW, captureH, overlayBounds)
                     val mad = BadgeScanner.motionMad(prevMotionThumb, thumb)
                     prevMotionThumb = thumb
 
@@ -226,16 +226,22 @@ class ScannerOverlayService : Service() {
                         if (mad >= STATIONARY_MAD_THRESHOLD) {
                             pageDone = false
                         }
-                        app.syncEngine.setScanPhase(PillScanPhase.SCANNING)
                         val expFilter = app.sessionStore.expansionFilter
-                        val frameResult = BadgeScanner.scanFrame(argb, captureW, captureH, cat, expFilter, overlayBounds)
+                        val frameResult = BadgeScanner.scanFrame(
+                            argb,
+                            captureW,
+                            captureH,
+                            cat,
+                            expFilter,
+                            overlayBounds,
+                            recognizer,
+                        )
                         if (frameResult.layout == ScanLayout.NONE || frameResult.candidates.isEmpty()) {
-                            app.syncEngine.setScanPhase(PillScanPhase.MOVING)
+                            app.syncEngine.setScanPhase(
+                                if (mad >= STATIONARY_MAD_THRESHOLD) PillScanPhase.MOVING else PillScanPhase.IDLE,
+                            )
                         } else {
-                            val recognized = ArrayList<Pair<CardCandidate, DigitResult>>(frameResult.candidates.size)
-                            for (cand in frameResult.candidates) {
-                                recognized.add(cand to recognizer.recognize(argb, captureW, captureH, cand.badge))
-                            }
+                            val recognized = frameResult.candidates.map { it to it.digitResult }
                             val confirmed = app.syncEngine.processRecognizedFrame(
                                 argb = argb,
                                 width = captureW,
@@ -247,6 +253,8 @@ class ScannerOverlayService : Service() {
                             if (confirmed) {
                                 pageDone = true
                                 app.syncEngine.setScanPhase(PillScanPhase.PAGE_DONE)
+                            } else {
+                                app.syncEngine.setScanPhase(PillScanPhase.SCANNING)
                             }
                         }
                     }
@@ -328,7 +336,7 @@ class ScannerOverlayService : Service() {
                         }
                         else -> {
                             pauseBtn?.text = "●"
-                            pauseBtn?.setTextColor(Color.parseColor("#34D399"))
+                            pauseBtn?.setTextColor(Color.parseColor("#9CA3AF"))
                             pillView?.background = pillBg("#E6111827", null)
                         }
                     }
@@ -337,10 +345,9 @@ class ScannerOverlayService : Service() {
                         st.isScanningPaused -> "Paused"
                         st.ambiguousQueue.isNotEmpty() -> "${st.ambiguousQueue.size}?"
                         st.scanPhase == PillScanPhase.PAGE_DONE -> "Done"
-                        st.scanPhase == PillScanPhase.SCANNING -> "Scan…"
-                        st.scanPhase == PillScanPhase.MOVING -> "Scroll…"
-                        st.isSyncing -> "Sync…"
-                        else -> "Ready"
+                        st.scanPhase == PillScanPhase.SCANNING -> "Scan"
+                        st.scanPhase == PillScanPhase.MOVING -> "Scroll"
+                        else -> "Idle"
                     }
 
                     val toast = st.lastToast
@@ -418,10 +425,12 @@ class ScannerOverlayService : Service() {
         pauseBtn = runBtn
 
         val status = TextView(this).apply {
-            text = "Watching"
+            text = "Idle"
             textSize = 12f
+            minWidth = dp(46)
+            gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            setPadding(dp(2), 0, dp(8), 0)
+            setPadding(dp(2), 0, dp(6), 0)
             setOnClickListener {
                 startActivity(
                     Intent(this@ScannerOverlayService, MainActivity::class.java)
@@ -594,8 +603,8 @@ class ScannerOverlayService : Service() {
         private const val CHANNEL_ID = "scanner_overlay"
         private const val NOTIF_ID = 42
         private const val SAMPLE_INTERVAL_MS = 120L
-        private const val MOTION_MAD_THRESHOLD = 6f
-        private const val STATIONARY_MAD_THRESHOLD = 1.5f
+        private const val MOTION_MAD_THRESHOLD = 7f
+        private const val STATIONARY_MAD_THRESHOLD = 4.5f
         private const val TOAST_DURATION_MS = 4500L
     }
 }

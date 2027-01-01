@@ -30,6 +30,7 @@ data class CardCandidate(
     val layout: ScanLayout,
     val occludedSortBtn: Boolean,
     val topMatches: List<CardMatch>,
+    val digitResult: DigitResult,
     val croppedArgb: IntArray,
     val cropW: Int,
     val cropH: Int,
@@ -71,6 +72,9 @@ object BadgeScanner {
     private const val SORT_BX2 = 1055.0
     private const val SORT_BY2 = 2245.0
 
+    private const val SILVER_BORDER_ARGB = 0xFFDEDEDE.toInt()
+    private val defaultDigitRecognizer = DigitRecognizer()
+
     fun scanFrame(
         argb: IntArray,
         width: Int,
@@ -78,6 +82,7 @@ object BadgeScanner {
         catalog: CardCatalog,
         expansionFilter: String? = null,
         excludeRect: IntArray? = null,
+        digitRecognizer: DigitRecognizer = defaultDigitRecognizer,
     ): FrameScanResult {
         val t0 = System.nanoTime()
         val sy = height / REF_H
@@ -115,9 +120,15 @@ object BadgeScanner {
                 continue
             }
 
+            val digitRes = digitRecognizer.recognize(argb, width, height, b)
             val crop = extractCrop(argb, width, x1, y1, cw, ch)
+            val preMasked = if (digitRes.count != null && digitRes.count >= 10) {
+                neutralizeGoldBorder(crop, cw, ch)
+            } else {
+                crop
+            }
             val masked = maskBadgeRegion(
-                crop,
+                preMasked,
                 cw,
                 ch,
                 b.x1 - x1,
@@ -140,6 +151,7 @@ object BadgeScanner {
                     layout = layout,
                     occludedSortBtn = occluded,
                     topMatches = topMatches,
+                    digitResult = digitRes,
                     croppedArgb = crop,
                     cropW = cw,
                     cropH = ch,
@@ -151,22 +163,43 @@ object BadgeScanner {
         return FrameScanResult(layout, cardW, badges.size, candidates, elapsedMs)
     }
 
-    /** Fast downscaled luma frame-to-frame motion score (MAD in [0, 255]). */
-    fun computeMotionThumbnail(argb: IntArray, width: Int, height: Int, cols: Int = 90, rows: Int = 156): ByteArray {
-        val yLo = (320.0 * height / REF_H).roundToInt().coerceIn(0, height - 1)
+    /**
+     * Fast downscaled luma frame-to-frame motion score (MAD in [0, 255]).
+     * Starts below the default top pill+toast bar and masks out `excludeRect` so
+     * overlay redraws can never trigger false scroll events.
+     */
+    fun computeMotionThumbnail(
+        argb: IntArray,
+        width: Int,
+        height: Int,
+        excludeRect: IntArray? = null,
+        cols: Int = 90,
+        rows: Int = 156,
+    ): ByteArray {
+        val yLo = (420.0 * height / REF_H).roundToInt().coerceIn(0, height - 1)
         val yHi = (2200.0 * height / REF_H).roundToInt().coerceIn(yLo + 1, height)
         val spanY = yHi - yLo
         val out = ByteArray(cols * rows)
+        val hasEx = excludeRect != null && excludeRect.size == 4
+        val ex1 = if (hasEx) excludeRect!![0] else 0
+        val ey1 = if (hasEx) excludeRect!![1] else 0
+        val ex2 = if (hasEx) excludeRect!![2] else 0
+        val ey2 = if (hasEx) excludeRect!![3] else 0
         for (ry in 0 until rows) {
             val sy = yLo + (ry * spanY) / rows
             val rowOff = sy * width
+            val inEy = hasEx && sy in ey1..ey2
             for (rx in 0 until cols) {
                 val sx = (rx * width) / cols
-                val px = argb[rowOff + sx]
-                val r = (px ushr 16) and 0xFF
-                val g = (px ushr 8) and 0xFF
-                val b = px and 0xFF
-                out[ry * cols + rx] = ((r * 77 + g * 150 + b * 29) ushr 8).toByte()
+                if (inEy && sx in ex1..ex2) {
+                    out[ry * cols + rx] = 0
+                } else {
+                    val px = argb[rowOff + sx]
+                    val r = (px ushr 16) and 0xFF
+                    val g = (px ushr 8) and 0xFF
+                    val b = px and 0xFF
+                    out[ry * cols + rx] = ((r * 77 + g * 150 + b * 29) ushr 8).toByte()
+                }
             }
         }
         return out
@@ -446,6 +479,46 @@ object BadgeScanner {
         val out = IntArray(cw * ch)
         for (y in 0 until ch) {
             System.arraycopy(argb, (y1 + y) * srcW + x1, out, y * cw, cw)
+        }
+        return out
+    }
+
+    /**
+     * Replace the 10+ copy cosmetic gold outer border with neutral silver (`RGB(222, 222, 222)`)
+     * before hashing so it matches the standard silver border in `hashes.json`.
+     * Caller gates on `count >= 10` so Crown Rares / golden full-arts are never altered.
+     */
+    private fun neutralizeGoldBorder(crop: IntArray, cw: Int, ch: Int): IntArray {
+        val bx = max(6, (cw * 0.044).roundToInt())
+        val by = max(6, (ch * 0.032).roundToInt())
+        var goldCount = 0
+        var totalBorder = 0
+        for (y in 0 until ch) {
+            val isYBorder = y < by || y >= ch - by
+            val off = y * cw
+            for (x in 0 until cw) {
+                if (!isYBorder && x >= bx && x < cw - bx) continue
+                totalBorder++
+                val px = crop[off + x]
+                val r = (px ushr 16) and 0xFF
+                val g = (px ushr 8) and 0xFF
+                val b = px and 0xFF
+                if (r > 140 && g > 115 && (r - b) > 35 && (g - b) > 25) {
+                    goldCount++
+                }
+            }
+        }
+        if (totalBorder == 0 || goldCount.toFloat() / totalBorder.toFloat() < 0.35f) {
+            return crop
+        }
+        val out = crop.copyOf()
+        for (y in 0 until ch) {
+            val isYBorder = y < by || y >= ch - by
+            val off = y * cw
+            for (x in 0 until cw) {
+                if (!isYBorder && x >= bx && x < cw - bx) continue
+                out[off + x] = SILVER_BORDER_ARGB
+            }
         }
         return out
     }

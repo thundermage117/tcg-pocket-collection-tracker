@@ -273,4 +273,83 @@ class VisionParityTest {
         assertTrue("Expected avgSim >= 0.88, got $avgSim", avgSim >= 0.88)
         assertTrue("Expected minMargin >= 0.05, got $minMargin", minMargin >= 0.05f)
     }
+
+    @Test
+    fun tenPlusGoldBorderNeutralizationFixesAmbiguousAndRank() {
+        val catalog = loadCatalog()
+        val session3 = File(repoRoot, "android-scanner-poc/out/phone_debug/20270101_120126")
+        val f16 = File(session3, "frame_0016.jpg")
+        val f17 = File(session3, "frame_0017.jpg")
+        val f30 = File(session3, "frame_0030.jpg")
+        assumeTrue("Session 20270101_120126 frames not present", f16.exists() && f17.exists() && f30.exists())
+
+        fun scanAndLog(label: String, file: File): FrameScanResult {
+            val (argb, w, h) = loadImageArgb(file)
+            val res = BadgeScanner.scanFrame(argb, w, h, catalog)
+            for (c in res.candidates) {
+                val top = c.topMatches.first()
+                println(
+                    "$label: ${top.cardId} ${top.name} x${c.digitResult.count} " +
+                        "sim=%.4f margin=%.4f".format(top.similarity, top.margin),
+                )
+            }
+            return res
+        }
+
+        // frame_0016.jpg: Sandygast x26 (B3b-39), Alolan Vulpix x25 (B2-28)
+        val r16 = scanAndLog("120126/frame_0016", f16)
+        val byId16 = r16.candidates.associateBy { it.topMatches.first().cardId }
+        val sandygast = byId16["B3b-39"]
+        assertTrue("Expected B3b-39 Sandygast in frame_0016, got ${byId16.keys}", sandygast != null)
+        assertTrue(
+            "Expected B3b-39 margin >= 0.06, got ${sandygast!!.topMatches.first().margin}",
+            sandygast.topMatches.first().margin >= 0.06f,
+        )
+        val vulpix = byId16["B2-28"]
+        assertTrue("Expected B2-28 Alolan Vulpix in frame_0016, got ${byId16.keys}", vulpix != null)
+        assertTrue(
+            "Expected B2-28 margin >= 0.06, got ${vulpix!!.topMatches.first().margin}",
+            vulpix.topMatches.first().margin >= 0.06f,
+        )
+
+        // frame_0017.jpg: Snorunt x22 (B3b-16), Feebas x22 (B3b-14), Growlithe x24 (B3b-10)
+        val r17 = scanAndLog("120126/frame_0017", f17)
+        val byId17 = r17.candidates.associateBy { it.topMatches.first().cardId }
+        val snorunt = byId17["B3b-16"]
+        assertTrue("Expected B3b-16 Snorunt in frame_0017, got ${byId17.keys}", snorunt != null)
+        assertTrue(
+            "Expected B3b-16 margin >= 0.06, got ${snorunt!!.topMatches.first().margin}",
+            snorunt.topMatches.first().margin >= 0.06f,
+        )
+        assertTrue("Expected B3b-14 Feebas ranked #1 in frame_0017, got ${byId17.keys}", byId17.containsKey("B3b-14"))
+        assertTrue("B4b-282 must not outrank B3b-14 in frame_0017", !byId17.containsKey("B4b-282"))
+
+        // frame_0030.jpg: Exeggcute x10 (A1-21)
+        val r30 = scanAndLog("120126/frame_0030", f30)
+        val byId30 = r30.candidates.associateBy { it.topMatches.first().cardId }
+        val exeggcute = byId30["A1-21"]
+        assertTrue("Expected A1-21 Exeggcute in frame_0030, got ${byId30.keys}", exeggcute != null)
+        assertTrue(
+            "Expected A1-21 margin >= 0.06, got ${exeggcute!!.topMatches.first().margin}",
+            exeggcute.topMatches.first().margin >= 0.06f,
+        )
+
+        // frame_0065.jpg: Staryu x12 (A1-74) — inspect score/margin improvement
+        val f65 = File(session3, "frame_0065.jpg")
+        if (f65.exists()) {
+            val r65 = scanAndLog("120126/frame_0065", f65)
+            val byId65 = r65.candidates.associateBy { it.topMatches.first().cardId }
+            val staryu = byId65["A1-74"]
+            assertTrue("Expected A1-74 Staryu in frame_0065, got ${byId65.keys}", staryu != null)
+        }
+
+        // highcount/frame_040.jpg: Yamper x20 (B3b-25) vs B4b-300
+        val f40 = File("/Users/abhin/.gemini/antigravity/brain/dc24560f-a8e0-4a7b-8de0-0c366eab9400/scratch/frames_highcount/frame_040.jpg")
+        if (f40.exists()) {
+            val r40 = scanAndLog("highcount/frame_040", f40)
+            val byId40 = r40.candidates.associateBy { it.topMatches.first().cardId }
+            assertTrue("Expected B3b-25 Yamper ranked #1 in frame_040, got ${byId40.keys}", byId40.containsKey("B3b-25"))
+            assertTrue("B4b-300 must not outrank B3b-25 in frame_040", !byId40.containsKey("B4b-300"))
+        }
+    }
 }
