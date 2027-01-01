@@ -310,14 +310,19 @@ class ScannerOverlayService : Service() {
         stateObserverJob = scope.launch {
             app.syncEngine.state.collectLatest { st ->
                 mainHandler.post {
-                    profileBtn?.text = if (st.activeProfileLabel == "Alt") "A" else "M"
-                    profileBtn?.background = roundedBg(if (st.activeProfileLabel == "Alt") "#7C3AED" else "#2563EB", 12f)
+                    val isAlt = st.activeProfileLabel == "Alt"
+                    profileBtn?.text = if (isAlt) "A" else "M"
+                    profileBtn?.background = roundedBg(if (isAlt) "#7C3AED" else "#2563EB", 12f)
+
+                    val baseFill = if (isAlt) "#E61B1130" else "#E60F172A"
+                    val baseBorder = if (isAlt) "#88A855F7" else "#663B82F6"
+                    val scanBorder = if (isAlt) "#A855F7" else "#38BDF8"
 
                     when {
                         st.isScanningPaused -> {
                             pauseBtn?.text = "▶"
                             pauseBtn?.setTextColor(Color.parseColor("#FBBF24"))
-                            pillView?.background = pillBg("#E6111827", null)
+                            pillView?.background = pillBg(baseFill, baseBorder)
                         }
                         st.scanPhase == PillScanPhase.PAGE_DONE -> {
                             pauseBtn?.text = "●"
@@ -326,18 +331,18 @@ class ScannerOverlayService : Service() {
                         }
                         st.scanPhase == PillScanPhase.SCANNING -> {
                             pauseBtn?.text = "●"
-                            pauseBtn?.setTextColor(Color.parseColor("#38BDF8"))
-                            pillView?.background = pillBg("#E6111827", "#38BDF8")
+                            pauseBtn?.setTextColor(Color.parseColor(scanBorder))
+                            pillView?.background = pillBg(baseFill, scanBorder)
                         }
                         st.scanPhase == PillScanPhase.MOVING -> {
                             pauseBtn?.text = "●"
                             pauseBtn?.setTextColor(Color.parseColor("#F59E0B"))
-                            pillView?.background = pillBg("#E6111827", null)
+                            pillView?.background = pillBg(baseFill, baseBorder)
                         }
                         else -> {
                             pauseBtn?.text = "●"
                             pauseBtn?.setTextColor(Color.parseColor("#9CA3AF"))
-                            pillView?.background = pillBg("#E6111827", null)
+                            pillView?.background = pillBg(baseFill, baseBorder)
                         }
                     }
 
@@ -395,10 +400,14 @@ class ScannerOverlayService : Service() {
             gravity = Gravity.START
         }
 
+        val isAlt = app.sessionStore.isAltProfile
         val pill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = pillBg("#E6111827", null)
+            background = pillBg(
+                if (isAlt) "#E61B1130" else "#E60F172A",
+                if (isAlt) "#88A855F7" else "#663B82F6",
+            )
             setPadding(dp(6), dp(5), dp(8), dp(5))
             elevation = dp(6).toFloat()
         }
@@ -575,9 +584,10 @@ class ScannerOverlayService : Service() {
             Intent(this, ScannerOverlayService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
+        val profileLabel = if (app.sessionStore.isAltProfile) "ALT" else "MAIN"
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("TCG Pocket Scanner active")
-            .setContentText("Watching for card count badges")
+            .setContentText("Watching cards for $profileLabel")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setContentIntent(openIntent)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopIntent)
