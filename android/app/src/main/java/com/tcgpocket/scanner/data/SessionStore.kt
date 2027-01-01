@@ -1,0 +1,94 @@
+package com.tcgpocket.scanner.data
+
+import android.content.Context
+import com.tcgpocket.scanner.BuildConfig
+
+enum class DebugCaptureMode(val wireName: String, val label: String) {
+    OFF("off", "Off"),
+    FLAGGED_ONLY("flagged", "Flagged only"),
+    ALL_SETTLED("all", "All settled");
+
+    companion object {
+        fun fromWire(value: String?): DebugCaptureMode =
+            entries.firstOrNull { it.wireName == value } ?: ALL_SETTLED
+    }
+}
+
+data class AuthSession(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresAtEpochSec: Long,
+    val email: String,
+)
+
+class SessionStore(context: Context) {
+    private val prefs = context.getSharedPreferences("tcg_scanner_prefs", Context.MODE_PRIVATE)
+
+    var supabaseUrl: String
+        get() = prefs.getString(KEY_SUPA_URL, BuildConfig.DEFAULT_SUPABASE_URL).orEmpty().trimEnd('/')
+        set(value) = prefs.edit().putString(KEY_SUPA_URL, value.trim().trimEnd('/')).apply()
+
+    var supabaseAnonKey: String
+        get() = prefs.getString(KEY_SUPA_ANON, BuildConfig.DEFAULT_SUPABASE_ANON_KEY).orEmpty().trim()
+        set(value) = prefs.edit().putString(KEY_SUPA_ANON, value.trim()).apply()
+
+    var isAltProfile: Boolean
+        get() = prefs.getBoolean(KEY_IS_ALT, false)
+        set(value) = prefs.edit().putBoolean(KEY_IS_ALT, value).apply()
+
+    var expansionFilter: String?
+        get() = prefs.getString(KEY_EXP_FILTER, null)?.takeIf { it.isNotBlank() }
+        set(value) = prefs.edit().putString(KEY_EXP_FILTER, value).apply()
+
+    var debugMode: DebugCaptureMode
+        get() = DebugCaptureMode.fromWire(prefs.getString(KEY_DEBUG_MODE, DebugCaptureMode.ALL_SETTLED.wireName))
+        set(value) = prefs.edit().putString(KEY_DEBUG_MODE, value.wireName).apply()
+
+    var catalogBaseUrl: String
+        get() = prefs.getString(KEY_CATALOG_URL, "").orEmpty().trimEnd('/')
+        set(value) = prefs.edit().putString(KEY_CATALOG_URL, value.trim().trimEnd('/')).apply()
+
+    fun getAuthSession(): AuthSession? {
+        val access = prefs.getString(KEY_ACCESS_TOKEN, null) ?: return null
+        val refresh = prefs.getString(KEY_REFRESH_TOKEN, null) ?: return null
+        val email = prefs.getString(KEY_EMAIL, null) ?: return null
+        val expiresAt = prefs.getLong(KEY_EXPIRES_AT, 0L)
+        return AuthSession(access, refresh, expiresAt, email)
+    }
+
+    fun saveAuthSession(session: AuthSession) {
+        prefs.edit()
+            .putString(KEY_ACCESS_TOKEN, session.accessToken)
+            .putString(KEY_REFRESH_TOKEN, session.refreshToken)
+            .putLong(KEY_EXPIRES_AT, session.expiresAtEpochSec)
+            .putString(KEY_EMAIL, session.email)
+            .apply()
+    }
+
+    fun clearAuthSession() {
+        prefs.edit()
+            .remove(KEY_ACCESS_TOKEN)
+            .remove(KEY_REFRESH_TOKEN)
+            .remove(KEY_EXPIRES_AT)
+            .remove(KEY_EMAIL)
+            .apply()
+    }
+
+    fun activeProfileEmail(): String? {
+        val login = getAuthSession()?.email ?: return null
+        return if (isAltProfile) "alt:$login" else login
+    }
+
+    companion object {
+        private const val KEY_SUPA_URL = "supabase_url"
+        private const val KEY_SUPA_ANON = "supabase_anon_key"
+        private const val KEY_ACCESS_TOKEN = "access_token"
+        private const val KEY_REFRESH_TOKEN = "refresh_token"
+        private const val KEY_EXPIRES_AT = "expires_at"
+        private const val KEY_EMAIL = "login_email"
+        private const val KEY_IS_ALT = "is_alt_profile"
+        private const val KEY_EXP_FILTER = "expansion_filter"
+        private const val KEY_DEBUG_MODE = "debug_mode"
+        private const val KEY_CATALOG_URL = "catalog_base_url"
+    }
+}
