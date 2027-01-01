@@ -28,7 +28,7 @@ class ScannerApp : Application() {
         sessionStore = SessionStore(this)
         supabaseClient = SupabaseClient(sessionStore)
         debugRecorder = DebugRecorder(this, sessionStore)
-        syncEngine = AutoSyncEngine(sessionStore, supabaseClient, debugRecorder)
+        syncEngine = AutoSyncEngine(sessionStore, supabaseClient, debugRecorder, cacheDir)
     }
 
     suspend fun getCatalog(): CardCatalog = withContext(Dispatchers.IO) {

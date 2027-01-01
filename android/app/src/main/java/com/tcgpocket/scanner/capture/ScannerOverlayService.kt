@@ -516,7 +516,7 @@ class ScannerOverlayService : Service() {
         const val ACTION_STOP = "com.tcgpocket.scanner.STOP"
         private const val CHANNEL_ID = "scanner_overlay"
         private const val NOTIF_ID = 42
-        private const val SAMPLE_INTERVAL_MS = 450L
+        private const val SAMPLE_INTERVAL_MS = 250L
         private const val MOTION_MAD_THRESHOLD = 6f
         private const val TOAST_DURATION_MS = 4500L
     }

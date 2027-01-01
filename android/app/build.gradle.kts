@@ -97,6 +97,8 @@ val syncCardCatalog = tasks.register("syncCardCatalog") {
                     "name" to c["name"],
                     "expansion" to c["expansion"],
                     "rarity" to c["rarity"],
+                    "foil" to (c["foil"] ?: false),
+                    "image" to (c["image"] ?: ""),
                 )
             }
             cardsDst.writeText(JsonOutput.toJson(slim))

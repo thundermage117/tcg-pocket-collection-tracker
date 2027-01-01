@@ -1,5 +1,6 @@
 package com.tcgpocket.scanner.sync
 
+import android.graphics.Bitmap
 import com.tcgpocket.scanner.data.CardAmountUpdate
 import com.tcgpocket.scanner.data.CollectionEntry
 import com.tcgpocket.scanner.data.SessionStore
@@ -14,6 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 
 data class SyncDiffItem(
     val internalId: Int,
@@ -32,6 +35,8 @@ data class AmbiguousItem(
     val count: Int,
     val rawOcr: String,
     val layout: ScanLayout,
+    val capturedImagePath: String? = null,
+    val existingCounts: Map<Int, Int> = emptyMap(),
 )
 
 data class ScannerUiState(
@@ -62,7 +67,13 @@ class AutoSyncEngine(
     private val sessionStore: SessionStore,
     private val supabase: SupabaseClient,
     private val debugRecorder: DebugRecorder,
+    private val cacheDir: File? = null,
 ) {
+    private val ambiguousDir: File? = cacheDir?.let { File(it, "ambiguous") }
+
+    init {
+        runCatching { ambiguousDir?.deleteRecursively() }
+    }
     private val _state = MutableStateFlow(
         ScannerUiState(activeProfileLabel = if (sessionStore.isAltProfile) "Alt" else "Main"),
     )
@@ -168,12 +179,18 @@ class AutoSyncEngine(
                 action = "queued_ambiguous"
                 val key = "${top.internalId}:$count:${layout.wireName}"
                 if (ambiguousSeenKeys.add(key)) {
+                    val itemId = "${System.currentTimeMillis()}_${top.internalId}"
+                    val top2 = cand.topMatches.take(2)
+                    val cropPath = saveAmbiguousCrop(itemId, cand)
+                    val ownedMap = top2.associate { it.internalId to (collection[it.internalId]?.amountOwned ?: 0) }
                     val item = AmbiguousItem(
-                        id = "${System.currentTimeMillis()}_${top.internalId}",
-                        candidates = cand.topMatches.take(2),
+                        id = itemId,
+                        candidates = top2,
                         count = count,
                         rawOcr = rawOcr,
                         layout = layout,
+                        capturedImagePath = cropPath,
+                        existingCounts = ownedMap,
                     )
                     _state.update { it.copy(ambiguousQueue = it.ambiguousQueue + item) }
                 }
@@ -318,6 +335,7 @@ class AutoSyncEngine(
             layout = item.layout,
         )
         persistDiffs(profileEmail, listOf(diff))
+        deleteAmbiguousCrop(item)
         _state.update { it.copy(ambiguousQueue = it.ambiguousQueue.filterNot { q -> q.id == item.id }) }
         debugRecorder.recordEvent(
             "user_corrected",
@@ -330,7 +348,31 @@ class AutoSyncEngine(
     }
 
     fun dismissAmbiguous(item: AmbiguousItem) {
+        deleteAmbiguousCrop(item)
         _state.update { it.copy(ambiguousQueue = it.ambiguousQueue.filterNot { q -> q.id == item.id }) }
+    }
+
+    fun dismissAllAmbiguous() {
+        _state.value.ambiguousQueue.forEach { deleteAmbiguousCrop(it) }
+        _state.update { it.copy(ambiguousQueue = emptyList()) }
+    }
+
+    private fun saveAmbiguousCrop(itemId: String, cand: CardCandidate): String? {
+        val dir = ambiguousDir ?: return null
+        return runCatching {
+            dir.mkdirs()
+            val outFile = File(dir, "$itemId.jpg")
+            val bmp = Bitmap.createBitmap(cand.croppedArgb, cand.cropW, cand.cropH, Bitmap.Config.ARGB_8888)
+            FileOutputStream(outFile).use { fos ->
+                bmp.compress(Bitmap.CompressFormat.JPEG, 85, fos)
+            }
+            bmp.recycle()
+            outFile.absolutePath
+        }.getOrNull()
+    }
+
+    private fun deleteAmbiguousCrop(item: AmbiguousItem) {
+        item.capturedImagePath?.let { path -> runCatching { File(path).delete() } }
     }
 
     fun clearToast() {

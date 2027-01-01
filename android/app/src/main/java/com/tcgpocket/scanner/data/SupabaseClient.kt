@@ -258,6 +258,10 @@ class SupabaseClient(private val sessionStore: SessionStore) {
         }
     }
 
+    private val imageCache = object : LinkedHashMap<String, ByteArray>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean = size > 64
+    }
+
     /** Optional helper to pull updated hashes + cards metadata from a Vercel deployment. */
     suspend fun fetchCatalog(catalogBaseUrl: String): Pair<String, String> = withContext(Dispatchers.IO) {
         val base = catalogBaseUrl.trimEnd('/')
@@ -272,6 +276,22 @@ class SupabaseClient(private val sessionStore: SessionStore) {
             resp.body?.string().orEmpty()
         }
         hashesText to cardsText
+    }
+
+    /** Fetch & lightly cache a card reference WebP thumbnail. */
+    suspend fun fetchImageBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
+        synchronized(imageCache) {
+            imageCache[url]?.let { return@withContext it }
+        }
+        runCatching {
+            val req = Request.Builder().url(url).get().build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                val bytes = resp.body?.bytes() ?: return@runCatching null
+                synchronized(imageCache) { imageCache[url] = bytes }
+                bytes
+            }
+        }.getOrNull()
     }
 
     companion object {

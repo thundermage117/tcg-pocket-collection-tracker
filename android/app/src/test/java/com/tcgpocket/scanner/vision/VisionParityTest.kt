@@ -28,7 +28,9 @@ class VisionParityTest {
                     .put("card_id", c.getString("card_id"))
                     .put("name", c.getString("name"))
                     .put("expansion", c.getString("expansion"))
-                    .put("rarity", c.getString("rarity")),
+                    .put("rarity", c.getString("rarity"))
+                    .put("foil", c.optBoolean("foil", false))
+                    .put("image", c.optString("image", "")),
             )
         }
         return CardCatalog.fromJsonStrings(hashesFile.readText(), slim.toString())
@@ -239,6 +241,8 @@ class VisionParityTest {
             assertEquals(ScanLayout.PACK, res.layout)
             assertEquals(listOf("B1-33", "B4b-339", "B2-86", "B3-37", "B3b-68", "B1-120"), ids)
             assertEquals(listOf(9, 1, 7, 2, 16, 4), counts)
+            assertEquals(false, res.candidates[0].topMatches.first().foil)
+            assertEquals(true, res.candidates[1].topMatches.first().foil)
         }
 
         run {

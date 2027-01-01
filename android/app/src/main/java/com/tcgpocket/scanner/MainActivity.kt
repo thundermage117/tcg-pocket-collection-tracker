@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -14,6 +15,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,13 +28,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -42,11 +50,17 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -54,7 +68,12 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.tcgpocket.scanner.capture.ScannerOverlayService
 import com.tcgpocket.scanner.data.DebugCaptureMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val DEFAULT_IMAGE_BASE_URL =
+    "https://raw.githubusercontent.com/thundermage117/tcg-pocket-collection-tracker/personal/frontend/public"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -323,21 +342,152 @@ private fun ScannerControlScreen(app: ScannerApp) {
 
         // 3. Ambiguous Queue (only when non-empty)
         if (uiState.ambiguousQueue.isNotEmpty()) {
+            val imageBaseUrl = catalogUrl.ifBlank { DEFAULT_IMAGE_BASE_URL }.trimEnd('/')
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Needs quick pick (${uiState.ambiguousQueue.size})", style = MaterialTheme.typography.titleMedium)
-                    uiState.ambiguousQueue.forEach { item ->
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("${item.layout.wireName} · count x${item.count} (OCR: ${item.rawOcr})", style = MaterialTheme.typography.bodySmall)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                item.candidates.forEach { match ->
-                                    OutlinedButton(onClick = {
-                                        scope.launch { app.syncEngine.resolveAmbiguous(item, match) }
-                                    }) {
-                                        Text("${match.cardId} ${match.name.take(10)}")
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Needs quick pick (${uiState.ambiguousQueue.size})", style = MaterialTheme.typography.titleMedium)
+                        if (uiState.ambiguousQueue.size > 1) {
+                            TextButton(onClick = { app.syncEngine.dismissAllAmbiguous() }) { Text("Skip all") }
+                        }
+                    }
+
+                    uiState.ambiguousQueue.forEachIndexed { idx, item ->
+                        if (idx > 0) HorizontalDivider()
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "Scanned x${item.count} · ${item.layout.wireName}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                TextButton(onClick = { app.syncEngine.dismissAmbiguous(item) }) { Text("Skip") }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                // Left: actual cropped screenshot from the phone
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    val capturedBmp by produceState<ImageBitmap?>(initialValue = null, item.capturedImagePath) {
+                                        val path = item.capturedImagePath ?: return@produceState
+                                        value = withContext(Dispatchers.IO) {
+                                            runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
+                                        }
+                                    }
+                                    if (capturedBmp != null) {
+                                        Image(
+                                            bitmap = capturedBmp!!,
+                                            contentDescription = "Scanned card",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .width(88.dp)
+                                                .height(123.dp)
+                                                .clip(RoundedCornerShape(6.dp)),
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(88.dp)
+                                                .height(123.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text("No crop", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    Text("From screen", style = MaterialTheme.typography.labelSmall)
+                                }
+
+                                // Right: clickable candidate thumbnails with Foil tag, match %, and DB owned count
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    item.candidates.forEach { match ->
+                                        val refUrl = if (match.image.isNotBlank()) "$imageBaseUrl${match.image}" else ""
+                                        val refBmp by produceState<ImageBitmap?>(initialValue = null, refUrl) {
+                                            if (refUrl.isBlank()) return@produceState
+                                            val bytes = app.supabaseClient.fetchImageBytes(refUrl) ?: return@produceState
+                                            value = withContext(Dispatchers.IO) {
+                                                runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+                                            }
+                                        }
+                                        val currentOwned = item.existingCounts[match.internalId] ?: 0
+                                        val countNote = if (currentOwned == item.count) " (matches)" else ""
+
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { scope.launch { app.syncEngine.resolveAmbiguous(item, match) } },
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(6.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                if (refBmp != null) {
+                                                    Image(
+                                                        bitmap = refBmp!!,
+                                                        contentDescription = match.cardId,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier
+                                                            .width(46.dp)
+                                                            .height(64.dp)
+                                                            .clip(RoundedCornerShape(4.dp)),
+                                                    )
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .width(46.dp)
+                                                            .height(64.dp)
+                                                            .clip(RoundedCornerShape(4.dp))
+                                                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                                                    )
+                                                }
+
+                                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Text(match.cardId, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                                        if (match.foil) {
+                                                            Text(
+                                                                "✦ Foil",
+                                                                color = Color(0xFFB45309),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                modifier = Modifier
+                                                                    .background(Color(0xFFFEF3C7), RoundedCornerShape(4.dp))
+                                                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                    Text("${match.name} · ${match.rarity}", style = MaterialTheme.typography.bodySmall)
+                                                    Text(
+                                                        "%.0f%% · Owned: %d%s".format(match.similarity * 100f, currentOwned, countNote),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                                TextButton(onClick = { app.syncEngine.dismissAmbiguous(item) }) { Text("Skip") }
                             }
                         }
                     }

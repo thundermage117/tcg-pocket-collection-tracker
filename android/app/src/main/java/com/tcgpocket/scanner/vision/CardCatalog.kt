@@ -10,6 +10,8 @@ data class CardEntry(
     val name: String,
     val expansion: String,
     val rarity: String,
+    val foil: Boolean = false,
+    val image: String = "",
 )
 
 data class CardMatch(
@@ -22,6 +24,8 @@ data class CardMatch(
     val secondSimilarity: Float,
     val margin: Float,
     val sharedIds: List<String>,
+    val foil: Boolean = false,
+    val image: String = "",
 )
 
 /**
@@ -106,6 +110,8 @@ class CardCatalog private constructor(
                     secondSimilarity = other,
                     margin = if (rank == 0) sim - secondSim else sim - topSim,
                     sharedIds = idToSharedIds[iid] ?: listOf(card.cardId),
+                    foil = card.foil,
+                    image = card.image,
                 ),
             )
         }
@@ -128,6 +134,8 @@ class CardCatalog private constructor(
                     name = obj.getString("name"),
                     expansion = obj.getString("expansion"),
                     rarity = obj.getString("rarity"),
+                    foil = obj.optBoolean("foil", false),
+                    image = obj.optString("image", ""),
                 )
                 allCards.add(entry)
                 sharedIdsMut.getOrPut(entry.internalId) { mutableListOf() }.add(entry.cardId)
