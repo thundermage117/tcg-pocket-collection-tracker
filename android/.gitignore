@@ -6,6 +6,7 @@ local.properties
 *.aab
 *.jks
 *.keystore
+keystore.properties
 app/src/main/assets/generated/
 .idea/
 *.iml

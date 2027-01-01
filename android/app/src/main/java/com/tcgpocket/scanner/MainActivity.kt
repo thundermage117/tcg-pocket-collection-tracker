@@ -88,17 +88,12 @@ import com.tcgpocket.scanner.ui.ProfilePalette
 import com.tcgpocket.scanner.ui.ProfilePalettes
 import com.tcgpocket.scanner.ui.ScannerColors
 import com.tcgpocket.scanner.ui.ScannerTheme
+import com.tcgpocket.scanner.ui.TwaLauncher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private fun openTracker(context: Context, url: String) {
-    val candidate = url.trim().ifBlank { SessionStore.DEFAULT_TRACKER_URL }
-    val cleanUrl = if (UrlValidator.isSafeHttpsUrl(candidate)) candidate else SessionStore.DEFAULT_TRACKER_URL
-    runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cleanUrl)))
-    }
-}
+private fun openTracker(context: Context, url: String) = TwaLauncher.openTracker(context, url)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
