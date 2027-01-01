@@ -354,24 +354,25 @@ class ScannerOverlayService : Service() {
 
     private fun observeState() {
         stateObserverJob?.cancel()
+        var lastVisualKey: Triple<Boolean, Boolean, Boolean>? = null
         stateObserverJob = scope.launch {
             app.syncEngine.state.collectLatest { st ->
+                val isAlt = st.activeProfileLabel == "Alt"
+                val isPaused = st.isScanningPaused
+                val isPageDone = !isPaused && st.scanPhase == PillScanPhase.PAGE_DONE
+                val visualKey = Triple(isAlt, isPaused, isPageDone)
+                if (visualKey == lastVisualKey) return@collectLatest
+                lastVisualKey = visualKey
+
                 mainHandler.post {
-                    val isAlt = st.activeProfileLabel == "Alt"
                     val baseFill = if (isAlt) "#EB261C0A" else "#EB1C1C1C"
                     val ringHex = when {
-                        st.isScanningPaused -> "#F59E0B"
-                        st.scanPhase == PillScanPhase.PAGE_DONE -> "#22C55E"
-                        st.scanPhase == PillScanPhase.SCANNING -> "#38BDF8"
-                        st.scanPhase == PillScanPhase.MOVING -> "#F59E0B"
+                        isPaused -> "#F59E0B"
+                        isPageDone -> "#22C55E"
                         isAlt -> "#80F59E0B"
                         else -> "#525252"
                     }
-                    val pillFill = if (!st.isScanningPaused && st.scanPhase == PillScanPhase.PAGE_DONE) {
-                        "#F00E2419"
-                    } else {
-                        baseFill
-                    }
+                    val pillFill = if (isPageDone) "#F00E2419" else baseFill
 
                     overlayRoot?.background = pillBg(pillFill, ringHex)
 
@@ -383,7 +384,7 @@ class ScannerOverlayService : Service() {
                         strokeDp = 2f,
                     )
 
-                    if (st.isScanningPaused) {
+                    if (isPaused) {
                         pauseBtn?.text = "▶"
                         pauseBtn?.textSize = 10f
                         pauseBtn?.setTextColor(Color.parseColor("#FBBF24"))
