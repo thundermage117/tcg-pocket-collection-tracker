@@ -32,11 +32,11 @@ class DigitRecognizer {
 
     fun recognize(argb: IntArray, width: Int, height: Int, badge: DetectedBadge): DigitResult {
         val padX = 4
-        val padY = 3
+        val padTop = 3
         val x1 = (badge.x1 + padX).coerceIn(0, width - 1)
-        val y1 = (badge.y1 + padY).coerceIn(0, height - 1)
+        val y1 = (badge.y1 + padTop).coerceIn(0, height - 1)
         val x2 = (badge.x2 - padX).coerceIn(x1 + 1, width)
-        val y2 = (badge.y2 - padY).coerceIn(y1 + 1, height)
+        val y2 = (badge.y2 - 1).coerceIn(y1 + 1, height)
         val cw = x2 - x1
         val ch = y2 - y1
         if (cw <= 0 || ch <= 0) return DigitResult(null, 0f, 0f, "empty_crop")

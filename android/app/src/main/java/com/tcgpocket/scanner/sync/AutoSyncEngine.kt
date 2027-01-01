@@ -195,16 +195,16 @@ class AutoSyncEngine(
             var action = "unchanged"
             var flagged = false
 
-            if (count == null) {
+            if (cand.occludedSortBtn && layout == ScanLayout.BINDER) {
+                action = "skipped_sort_btn"
+            } else if (cand.occludedUi && layout == ScanLayout.BINDER && (count == null || top.margin < AMBIGUOUS_MARGIN_THRESHOLD)) {
+                action = "skipped_ui_occluded"
+            } else if (count == null) {
                 action = "ocr_failed"
                 flagged = true
                 anyPendingOrTransientOcr = true
             } else if (layout == ScanLayout.WONDER_FEED && count == 0) {
                 action = "ignored_feed_zero"
-            } else if (cand.occludedSortBtn && layout == ScanLayout.BINDER) {
-                action = "skipped_sort_btn"
-            } else if (cand.occludedUi && layout == ScanLayout.BINDER && top.margin < AMBIGUOUS_MARGIN_THRESHOLD) {
-                action = "skipped_ui_occluded"
             } else if (top.similarity < MIN_AMBIGUOUS_SIMILARITY) {
                 action = "low_sim_ignored"
             } else if (top.margin < AMBIGUOUS_MARGIN_THRESHOLD) {

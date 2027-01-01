@@ -104,6 +104,7 @@ object BadgeScanner {
         val maxBotAllowed = safeBot - (6.0 * sy).roundToInt()
         val minW = (220.0 * sx).roundToInt()
         val minH = (300.0 * sy).roundToInt()
+        val binderHeaderBot = if (layout == ScanLayout.BINDER) detectBinderHeaderBottom(argb, width, height) else null
 
         val candidates = ArrayList<CardCandidate>(badges.size)
         var anyPlaceholder = false
@@ -114,6 +115,7 @@ object BadgeScanner {
             val y2 = min(height, b.y2)
             val x2 = min(width, x1 + cardW)
             val y1 = max(0, y2 - cardH)
+            if (binderHeaderBot != null && y1 < binderHeaderBot - (45.0 * sy).roundToInt()) continue // skip headless cards hidden under sticky header
             val cw = x2 - x1
             val ch = y2 - y1
             if (cw < minW || ch < minH) continue
@@ -150,7 +152,8 @@ object BadgeScanner {
 
             val occluded = (layout == ScanLayout.BINDER) && isOccludedBySortButton(x1, y1, x2, y2, width, height)
             val occludedUi = (layout == ScanLayout.BINDER) && (
-                isOccludedByScrollbarThumb(argb, width, height, x1, y1, x2, y2) ||
+                (binderHeaderBot != null && y1 < binderHeaderBot - (12.0 * sy).roundToInt()) ||
+                    isOccludedByScrollbarThumb(argb, width, height, x1, y1, x2, y2) ||
                     isClippedByTopHeader(argb, width, height, x1, y1, x2)
                 )
             candidates.add(
@@ -276,11 +279,12 @@ object BadgeScanner {
         val maxTrimW = (152.0 * scale).roundToInt()
         val badgeH = (BADGE_H_REF * scale).roundToInt()
 
-        fun isFullSlate(x: Int, y: Int): Boolean {
+        fun isRefinedSlate(x: Int, y: Int): Boolean {
             val px = argb[y * width + x]
-            return abs(((px ushr 16) and 0xFF) - SLATE_R) <= SLATE_TOL &&
-                abs(((px ushr 8) and 0xFF) - SLATE_G) <= SLATE_TOL &&
-                abs((px and 0xFF) - SLATE_B) <= SLATE_TOL
+            val r = (px ushr 16) and 0xFF
+            val g = (px ushr 8) and 0xFF
+            val b = px and 0xFF
+            return abs(r - 78) <= 24 && abs(g - 94) <= 24 && abs(b - 116) <= 24 && (b - r) >= 18
         }
 
         fun isWhiteDigitPx(x: Int, y: Int): Boolean {
@@ -351,11 +355,11 @@ object BadgeScanner {
             val bw2 = maxX2 - minX2 + 1
             val bh2 = maxY2 - minY2 + 1
             if (bw2 in minW2..maxW2 && bh2 in minH2..maxH2 && area2 >= minArea2) {
-                // Refine bounds at full resolution with ±4px pad.
-                val fMinX = max(0, minX2 * 2 - 4)
-                val fMaxX = min(width - 1, maxX2 * 2 + 5)
-                val fMinY = max(safeTop, safeTop + minY2 * 2 - 4)
-                var fMaxY = min(safeBot - 1, safeTop + maxY2 * 2 + 5)
+                // Refine bounds at full resolution (widened left/bottom pad recovers translucent edges over silver borders).
+                val fMinX = max(0, minX2 * 2 - (14.0 * scale).roundToInt())
+                val fMaxX = min(width - 1, maxX2 * 2 + (8.0 * scale).roundToInt())
+                val fMinY = max(safeTop, safeTop + minY2 * 2 - (4.0 * scale).roundToInt())
+                var fMaxY = min(safeBot - 1, safeTop + maxY2 * 2 + (16.0 * scale).roundToInt())
 
                 // Tighten bottom edge to the exact last badge row: require slate >= 15% (so we
                 // never stop on the grey background below the card) AND slate + white digits >= 45%
@@ -367,7 +371,7 @@ object BadgeScanner {
                     var digitHit = 0
                     val span = max(1, midX2 - midX1 + 1)
                     for (xx in midX1..midX2 step 2) {
-                        if (isFullSlate(xx, fMaxY)) {
+                        if (isRefinedSlate(xx, fMaxY)) {
                             slateHit += 2
                         } else if (isWhiteDigitPx(xx, fMaxY)) {
                             digitHit += 2
@@ -387,7 +391,7 @@ object BadgeScanner {
                 fun isSlateCol(x: Int): Boolean {
                     var hit = 0
                     for (yy in trimY1..fMaxY) {
-                        if (isFullSlate(x, yy)) hit++
+                        if (isRefinedSlate(x, yy)) hit++
                     }
                     return hit.toFloat() / tbh.toFloat() >= 0.45f
                 }
@@ -404,7 +408,7 @@ object BadgeScanner {
                 val boxArea = tw * tbh
                 for (yy in trimY1..fMaxY) {
                     for (xx in trimX1..trimX2) {
-                        if (isFullSlate(xx, yy)) slateCount++
+                        if (isRefinedSlate(xx, yy)) slateCount++
                     }
                 }
                 if (slateCount.toFloat() / boxArea.toFloat() >= 0.55f) {
@@ -709,6 +713,45 @@ object BadgeScanner {
             y += 2
         }
         return pillBodyRows >= 25 && shadowOrChevronPx >= 20
+    }
+
+    /** Detects the thin full-width rainbow divider above the Binder sticky search bar and returns the bar's bottom y. */
+    private fun detectBinderHeaderBottom(argb: IntArray, width: Int, height: Int): Int? {
+        val sx = width / REF_W
+        val sy = height / REF_H
+        val yLo = (150.0 * sy).roundToInt().coerceIn(0, height - 1)
+        val yHi = (380.0 * sy).roundToInt().coerceIn(yLo, height - 1)
+        val xLo = (width * 0.05).roundToInt().coerceIn(0, width - 1)
+        val xHi = (width * 0.95).roundToInt().coerceIn(xLo + 1, width)
+        val step = max(1, (8.0 * sx).roundToInt())
+
+        var bestY = -1
+        var bestFrac = 0f
+        for (y in yLo..yHi) {
+            val rowOff = y * width
+            var satHit = 0
+            var total = 0
+            var x = xLo
+            while (x < xHi) {
+                val px = argb[rowOff + x]
+                val r = (px ushr 16) and 0xFF
+                val g = (px ushr 8) and 0xFF
+                val b = px and 0xFF
+                val mx = max(r, max(g, b))
+                val mn = min(r, min(g, b))
+                total++
+                if (mx - mn >= 35 && mx >= 160) satHit++
+                x += step
+            }
+            if (total > 0) {
+                val frac = satHit.toFloat() / total.toFloat()
+                if (frac > bestFrac) {
+                    bestFrac = frac
+                    bestY = y
+                }
+            }
+        }
+        return if (bestFrac >= 0.70f && bestY >= 0) (bestY + 126.0 * sy).roundToInt() else null
     }
 
     /** Detects a Binder top-row card whose upper strip is faded/clipped behind the solid white header. */
