@@ -23,7 +23,7 @@ class PtcgpWatchControllerTest {
             ctrl.onWindowPackageChanged(ptcgp, nowMs = 2_000L, isOverlayRunning = false, autoWatchEnabled = true, canPrompt = true),
         )
         assertEquals(
-            PtcgpWatchAction.NONE,
+            PtcgpWatchAction.DISMISS_PROMPT,
             ctrl.onWindowPackageChanged(launcher, nowMs = 3_000L, isOverlayRunning = false, autoWatchEnabled = true, canPrompt = true),
         )
         assertEquals(
@@ -32,10 +32,31 @@ class PtcgpWatchControllerTest {
         )
 
         // Leaving for >=500ms resets dismissal so the next real open prompts again.
-        ctrl.onWindowPackageChanged(launcher, nowMs = 4_000L, isOverlayRunning = false, autoWatchEnabled = true, canPrompt = true)
+        assertEquals(
+            PtcgpWatchAction.DISMISS_PROMPT,
+            ctrl.onWindowPackageChanged(launcher, nowMs = 4_000L, isOverlayRunning = false, autoWatchEnabled = true, canPrompt = true),
+        )
         assertEquals(
             PtcgpWatchAction.PROMPT_START,
             ctrl.onWindowPackageChanged(ptcgp, nowMs = 4_600L, isOverlayRunning = false, autoWatchEnabled = true, canPrompt = true),
+        )
+    }
+
+    @Test
+    fun leavingPtcgpWhileStoppedDismissesPendingPrompt() {
+        val ctrl = PtcgpWatchController()
+        assertEquals(
+            PtcgpWatchAction.PROMPT_START,
+            ctrl.onWindowPackageChanged(ptcgp, nowMs = 1_000L, isOverlayRunning = false, autoWatchEnabled = true, canPrompt = true),
+        )
+        assertEquals(
+            PtcgpWatchAction.DISMISS_PROMPT,
+            ctrl.onWindowPackageChanged(launcher, nowMs = 1_500L, isOverlayRunning = false, autoWatchEnabled = true, canPrompt = true),
+        )
+        // Subsequent launcher transitions stay NONE once no longer in PTCGP.
+        assertEquals(
+            PtcgpWatchAction.NONE,
+            ctrl.onWindowPackageChanged(launcher, nowMs = 2_000L, isOverlayRunning = false, autoWatchEnabled = true, canPrompt = true),
         )
     }
 

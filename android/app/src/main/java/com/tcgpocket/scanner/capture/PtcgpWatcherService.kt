@@ -20,11 +20,52 @@ import com.tcgpocket.scanner.ScannerApp
  */
 class PtcgpWatcherService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val profilePromptOverlay by lazy { ProfilePromptOverlay(this) }
+
     private val autoStopRunnable = Runnable {
         if (ScannerOverlayService.isRunning()) {
             Log.d(TAG, "auto-stopping overlay after exit timeout")
             ScannerOverlayService.requestStop()
         }
+    }
+    private val autoDismissPromptRunnable = Runnable {
+        if (profilePromptOverlay.isShowing) {
+            Log.d(TAG, "auto-dismissing profile chooser after timeout")
+            profilePromptOverlay.dismiss()
+            markDismissedForVisit()
+        }
+    }
+    private val showPromptRunnable = Runnable {
+        val app = application as ScannerApp
+        if (ScannerOverlayService.isRunning() ||
+            !Settings.canDrawOverlays(this) ||
+            !app.sessionStore.autoWatchPtcgp ||
+            AutoStartCaptureActivity.isPromptInFlight() ||
+            profilePromptOverlay.isShowing
+        ) {
+            return@Runnable
+        }
+        Log.d(TAG, "showing floating Main/Alt chooser")
+        profilePromptOverlay.show(
+            isAltLastUsed = app.sessionStore.isAltProfile,
+            onPick = { isAlt ->
+                mainHandler.removeCallbacks(autoDismissPromptRunnable)
+                app.sessionStore.isAltProfile = isAlt
+                Log.d(TAG, "picked profile isAlt=$isAlt -> launching MediaProjection prompt")
+                val promptIntent = Intent(this, AutoStartCaptureActivity::class.java)
+                    .putExtra(AutoStartCaptureActivity.EXTRA_IS_ALT, isAlt)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                runCatching { startActivity(promptIntent) }
+                    .onFailure { Log.d(TAG, "startActivity failed: ${it.message}") }
+            },
+            onDismiss = {
+                mainHandler.removeCallbacks(autoDismissPromptRunnable)
+                Log.d(TAG, "dismissed floating Main/Alt chooser")
+                markDismissedForVisit()
+            },
+        )
+        mainHandler.removeCallbacks(autoDismissPromptRunnable)
+        mainHandler.postDelayed(autoDismissPromptRunnable, PROMPT_AUTO_DISMISS_MS)
     }
     private val recheckRunnable = Runnable {
         val pkg = resolveActiveAppPackage(null)
@@ -83,13 +124,20 @@ class PtcgpWatcherService : AccessibilityService() {
         return null
     }
 
+    private fun clearPrompt() {
+        mainHandler.removeCallbacks(showPromptRunnable)
+        mainHandler.removeCallbacks(autoDismissPromptRunnable)
+        profilePromptOverlay.dismiss()
+    }
+
     private fun handleResolvedPackage(pkg: String) {
         val app = application as ScannerApp
         val nowMs = SystemClock.elapsedRealtime()
         val overlayRunning = ScannerOverlayService.isRunning()
         val canPrompt = (app.sessionStore.getAuthSession() != null) &&
             Settings.canDrawOverlays(this) &&
-            !AutoStartCaptureActivity.isPromptInFlight(nowMs)
+            !AutoStartCaptureActivity.isPromptInFlight(nowMs) &&
+            !profilePromptOverlay.isShowing
 
         val action = controller.onWindowPackageChanged(
             pkg = pkg,
@@ -112,23 +160,29 @@ class PtcgpWatcherService : AccessibilityService() {
             PtcgpWatchAction.NONE -> Unit
             PtcgpWatchAction.SHOW_OVERLAY -> {
                 mainHandler.removeCallbacks(autoStopRunnable)
+                clearPrompt()
                 ScannerOverlayService.setAutoHidden(false)
             }
             PtcgpWatchAction.HIDE_OVERLAY_KEEP_ALIVE -> {
                 mainHandler.removeCallbacks(autoStopRunnable)
+                clearPrompt()
                 ScannerOverlayService.setAutoHidden(true)
             }
             PtcgpWatchAction.HIDE_OVERLAY_AND_SCHEDULE_STOP -> {
+                clearPrompt()
                 ScannerOverlayService.setAutoHidden(true)
                 mainHandler.removeCallbacks(autoStopRunnable)
                 mainHandler.postDelayed(autoStopRunnable, PtcgpWatchController.AUTO_STOP_DELAY_MS)
             }
+            PtcgpWatchAction.DISMISS_PROMPT -> {
+                clearPrompt()
+            }
             PtcgpWatchAction.PROMPT_START -> {
                 mainHandler.removeCallbacks(autoStopRunnable)
-                val promptIntent = Intent(this, AutoStartCaptureActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
-                runCatching { startActivity(promptIntent) }
-                    .onFailure { Log.d(TAG, "startActivity failed: ${it.message}") }
+                if (!profilePromptOverlay.isShowing) {
+                    mainHandler.removeCallbacks(showPromptRunnable)
+                    mainHandler.postDelayed(showPromptRunnable, PROMPT_SHOW_DELAY_MS)
+                }
             }
         }
     }
@@ -136,11 +190,13 @@ class PtcgpWatcherService : AccessibilityService() {
     override fun onInterrupt() {
         mainHandler.removeCallbacks(autoStopRunnable)
         mainHandler.removeCallbacks(recheckRunnable)
+        clearPrompt()
     }
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(autoStopRunnable)
         mainHandler.removeCallbacks(recheckRunnable)
+        clearPrompt()
         if (activeService === this) activeService = null
         super.onDestroy()
     }
@@ -148,6 +204,8 @@ class PtcgpWatcherService : AccessibilityService() {
     companion object {
         private const val TAG = "PtcgpWatcher"
         private const val UNITY_RECHECK_DELAY_MS = 350L
+        private const val PROMPT_SHOW_DELAY_MS = 1_800L
+        private const val PROMPT_AUTO_DISMISS_MS = 15_000L
         private val controller = PtcgpWatchController()
 
         @Volatile

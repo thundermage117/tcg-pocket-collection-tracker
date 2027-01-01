@@ -42,6 +42,10 @@ class AutoStartCaptureActivity : ComponentActivity() {
             finish()
             return
         }
+        if (intent?.hasExtra(EXTRA_IS_ALT) == true) {
+            (application as com.tcgpocket.scanner.ScannerApp).sessionStore.isAltProfile =
+                intent.getBooleanExtra(EXTRA_IS_ALT, false)
+        }
         isPromptActive = true
         promptStartedAtMs = SystemClock.elapsedRealtime()
         Log.d(TAG, "launching MediaProjection prompt")
@@ -56,6 +60,7 @@ class AutoStartCaptureActivity : ComponentActivity() {
     }
 
     companion object {
+        const val EXTRA_IS_ALT = "extra_is_alt"
         private const val TAG = "PtcgpWatcher"
         private const val PROMPT_TIMEOUT_MS = 10_000L
 

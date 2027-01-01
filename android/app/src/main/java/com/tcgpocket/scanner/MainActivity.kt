@@ -167,6 +167,7 @@ private fun ScannerControlScreen(
         val obs = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 watcherPermGranted = PtcgpWatcherService.isEnabledInSettings(context)
+                onAltChanged(app.sessionStore.isAltProfile)
             }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
@@ -635,7 +636,7 @@ private fun ScannerControlScreen(
                                 Text(
                                     when {
                                         !watcherPermGranted -> "Auto-prompt on open · auto-hide & stop on exit"
-                                        autoWatchEnabled -> "Active · prompts on open, stops 3s after exit"
+                                        autoWatchEnabled -> "Active · Main/Alt bar on open, stops 3s after exit"
                                         else -> "Paused · use Start Scanner manually"
                                     },
                                     style = MaterialTheme.typography.labelSmall,

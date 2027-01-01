@@ -3,6 +3,7 @@ package com.tcgpocket.scanner.capture
 enum class PtcgpWatchAction {
     NONE,
     PROMPT_START,
+    DISMISS_PROMPT,
     SHOW_OVERLAY,
     HIDE_OVERLAY_KEEP_ALIVE,
     HIDE_OVERLAY_AND_SCHEDULE_STOP,
@@ -45,6 +46,7 @@ class PtcgpWatchController {
             }
         }
 
+        val wasInPtcgp = inPtcgp
         if (inPtcgp) {
             inPtcgp = false
             leftPtcgpAtMs = nowMs
@@ -55,6 +57,8 @@ class PtcgpWatchController {
             } else {
                 PtcgpWatchAction.HIDE_OVERLAY_AND_SCHEDULE_STOP
             }
+        } else if (wasInPtcgp) {
+            PtcgpWatchAction.DISMISS_PROMPT
         } else {
             PtcgpWatchAction.NONE
         }
