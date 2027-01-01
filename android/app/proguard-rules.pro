@@ -13,3 +13,9 @@
 
 # Preserve source line numbers for readable crash diagnostics
 -keepattributes SourceFile,LineNumberTable
+
+# Strip debug logs in release builds
+-assumenosideeffects class android.util.Log {
+    public static int d(...);
+    public static int v(...);
+}

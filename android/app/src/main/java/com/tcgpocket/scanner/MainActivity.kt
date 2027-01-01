@@ -576,7 +576,7 @@ private fun ScannerControlScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "Filter set",
+                            "Filter expansion",
                             style = MaterialTheme.typography.bodyMedium,
                             color = ScannerColors.TextSecondary,
                         )
@@ -590,7 +590,7 @@ private fun ScannerControlScreen(
                                     .clickable { expMenuOpen = true },
                             ) {
                                 Text(
-                                    "${selectedExp ?: "All sets"} ▾",
+                                    "${selectedExp ?: "All expansions"} ▾",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = ScannerColors.TextPrimary,
@@ -603,7 +603,7 @@ private fun ScannerControlScreen(
                                 modifier = Modifier.background(ScannerColors.SurfaceElevated),
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("All sets", color = ScannerColors.TextPrimary) },
+                                    text = { Text("All expansions", color = ScannerColors.TextPrimary) },
                                     onClick = {
                                         selectedExp = null
                                         app.sessionStore.expansionFilter = null
@@ -1142,10 +1142,15 @@ private fun ScannerControlScreen(
                             // Catalog refresh section
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    "CATALOG REFRESH",
+                                    "NEW EXPANSIONS",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.8.sp,
+                                    color = ScannerColors.TextSecondary,
+                                )
+                                Text(
+                                    "Checks automatically every 7 days. Tap when a new expansion drops.",
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = ScannerColors.TextSecondary,
                                 )
                                 DarkTextField(
@@ -1168,7 +1173,7 @@ private fun ScannerControlScreen(
                                         }
                                     },
                                 ) {
-                                    Text("Refresh Catalog", color = ScannerColors.TextPrimary)
+                                    Text("Check for New Expansions", color = ScannerColors.TextPrimary)
                                 }
                                 catalogMessage?.let {
                                     Text(it, style = MaterialTheme.typography.bodySmall, color = ScannerColors.TextSecondary)

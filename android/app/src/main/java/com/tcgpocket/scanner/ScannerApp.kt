@@ -65,7 +65,7 @@ class ScannerApp : Application() {
         }
     }
 
-    suspend fun refreshCatalogIfStale(maxAgeMs: Long = 12L * 60L * 60L * 1000L): Result<Int?> = withContext(Dispatchers.IO) {
+    suspend fun refreshCatalogIfStale(maxAgeMs: Long = 7L * 24L * 60L * 60L * 1000L): Result<Int?> = withContext(Dispatchers.IO) {
         val elapsed = System.currentTimeMillis() - sessionStore.catalogLastRefreshMs
         if (elapsed < maxAgeMs) {
             return@withContext Result.success(null)
