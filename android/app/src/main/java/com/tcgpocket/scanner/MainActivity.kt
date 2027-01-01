@@ -79,39 +79,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.browser.customtabs.CustomTabColorSchemeParams
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import com.tcgpocket.scanner.capture.ScannerOverlayService
 import com.tcgpocket.scanner.data.DebugCaptureMode
 import com.tcgpocket.scanner.data.SessionStore
+import com.tcgpocket.scanner.data.UrlValidator
 import com.tcgpocket.scanner.ui.ProfilePalette
 import com.tcgpocket.scanner.ui.ProfilePalettes
 import com.tcgpocket.scanner.ui.ScannerColors
 import com.tcgpocket.scanner.ui.ScannerTheme
+import com.tcgpocket.scanner.ui.TwaLauncher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private fun openTracker(context: Context, url: String) {
-    val cleanUrl = url.trim().ifBlank { SessionStore.DEFAULT_TRACKER_URL }
-    val uri = Uri.parse(cleanUrl)
-    runCatching {
-        val params = CustomTabColorSchemeParams.Builder()
-            .setToolbarColor(0xFF0B1120.toInt())
-            .build()
-        val intent = CustomTabsIntent.Builder()
-            .setDefaultColorSchemeParams(params)
-            .setColorScheme(CustomTabsIntent.COLOR_SCHEME_DARK)
-            .setShowTitle(true)
-            .build()
-        intent.launchUrl(context, uri)
-    }.onFailure {
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-        }
-    }
-}
+private fun openTracker(context: Context, url: String) = TwaLauncher.openTracker(context, url)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -236,15 +218,20 @@ private fun ScannerControlScreen(
         // 1. Compact Top Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     "TCG Pocket Scanner",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = ScannerColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     "Live Collection Sync",
@@ -252,29 +239,8 @@ private fun ScannerControlScreen(
                     color = ScannerColors.TextSecondary,
                 )
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = ScannerColors.SurfaceCard,
-                    border = BorderStroke(1.dp, ScannerColors.BorderSubtle),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable { openTracker(context, catalogUrl.ifBlank { SessionStore.DEFAULT_TRACKER_URL }) },
-                ) {
-                    Text(
-                        "Tracker ↗",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ScannerColors.TextPrimary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                }
-                if (signedInEmail != null) {
-                    StatusChip(isLive = uiState.isOverlayRunning)
-                }
+            if (signedInEmail != null) {
+                StatusChip(isLive = uiState.isOverlayRunning)
             }
         }
 
@@ -482,7 +448,11 @@ private fun ScannerControlScreen(
                                 .background(activePalette.bright),
                         )
                         Text(
-                            "Syncing to ${activePalette.title} ($targetEmail)",
+                            if (isAlt) {
+                                "Editing Alt collection · saves to $targetEmail"
+                            } else {
+                                "Editing Main collection ($targetEmail)"
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = ScannerColors.TextPrimary,
                             maxLines = 1,
@@ -498,22 +468,30 @@ private fun ScannerControlScreen(
                     if (!uiState.isOverlayRunning) {
                         val ctaColor by animateColorAsState(
                             targetValue = activePalette.primary,
-                            animationSpec = tween(220),
+                            animationSpec = tween(200),
                             label = "ctaColor",
+                        )
+                        val ctaTextColor by animateColorAsState(
+                            targetValue = activePalette.onPrimary,
+                            animationSpec = tween(200),
+                            label = "ctaTextColor",
                         )
                         Button(
                             onClick = { startOverlayFlow() },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ctaColor),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ctaColor,
+                                contentColor = ctaTextColor,
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp),
+                                .height(48.dp),
                         ) {
                             Text(
                                 "Start Scanner · ${activePalette.title}",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = ctaTextColor,
                             )
                         }
                     } else {
@@ -619,7 +597,26 @@ private fun ScannerControlScreen(
                         }
                     }
 
-                    uiState.lastError?.let { ErrorBanner(it) }
+                    uiState.lastError?.let {
+                        ErrorBanner(
+                            message = it,
+                            onRetry = { scope.launch { app.syncEngine.refreshCollection(force = true) } },
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = { openTracker(context, catalogUrl.ifBlank { SessionStore.DEFAULT_TRACKER_URL }) },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, ScannerColors.BorderSubtle),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            "Open Web Tracker ↗",
+                            color = ScannerColors.TextPrimary,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
             }
 
@@ -732,7 +729,7 @@ private fun ScannerControlScreen(
                                                 shape = RoundedCornerShape(6.dp),
                                                 color = Color(0xCC0B1120),
                                                 modifier = Modifier
-                                                    .align(Alignment.BottomStart)
+                                                    .align(Alignment.BottomEnd)
                                                     .padding(4.dp),
                                             ) {
                                                 Text(
@@ -757,7 +754,7 @@ private fun ScannerControlScreen(
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         item.candidates.forEach { match ->
-                                            val refUrl = if (match.image.isNotBlank()) "$imageBaseUrl${match.image}" else ""
+                                            val refUrl = if (UrlValidator.isSafeRelativeImagePath(match.image)) "$imageBaseUrl${match.image}" else ""
                                             val refBmp by produceState<ImageBitmap?>(initialValue = null, refUrl) {
                                                 if (refUrl.isBlank()) return@produceState
                                                 val bytes = app.supabaseClient.fetchImageBytes(refUrl) ?: return@produceState
@@ -1132,6 +1129,7 @@ private fun ScannerControlScreen(
                                     onClick = {
                                         scope.launch {
                                             app.supabaseClient.logout()
+                                            app.syncEngine.clearOnLogout()
                                             signedInEmail = null
                                         }
                                     },
@@ -1153,7 +1151,7 @@ private fun CardSurface(
     content: @Composable () -> Unit,
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         color = ScannerColors.SurfaceCard,
         border = BorderStroke(1.dp, borderColor),
         modifier = Modifier.fillMaxWidth(),
@@ -1215,17 +1213,17 @@ private fun ProfileTile(
         label = "tileBorder",
     )
     val avatarBg by animateColorAsState(
-        targetValue = if (selected) palette.primary else ScannerColors.SurfaceElevated,
-        animationSpec = tween(220),
+        targetValue = if (selected) palette.avatarBg else ScannerColors.SurfaceElevated,
+        animationSpec = tween(200),
         label = "avatarBg",
     )
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = bg,
         border = BorderStroke(if (selected) 2.dp else 1.dp, border),
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
     ) {
         Column(
@@ -1248,14 +1246,14 @@ private fun ProfileTile(
                         palette.badgeText,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (selected) Color.White else ScannerColors.TextSecondary,
+                        color = if (selected) palette.avatarText else ScannerColors.TextSecondary,
                     )
                 }
                 if (selected) {
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = palette.primary.copy(alpha = 0.25f),
-                        border = BorderStroke(1.dp, palette.bright.copy(alpha = 0.7f)),
+                        color = palette.avatarBg.copy(alpha = 0.2f),
+                        border = BorderStroke(1.dp, palette.border),
                     ) {
                         Text(
                             "ACTIVE",
@@ -1346,18 +1344,34 @@ private fun DarkTextField(
 }
 
 @Composable
-private fun ErrorBanner(message: String) {
+private fun ErrorBanner(message: String, onRetry: (() -> Unit)? = null) {
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = ScannerColors.RoseContainer,
         border = BorderStroke(1.dp, ScannerColors.Rose.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(
-            message,
-            color = Color(0xFFFECACA),
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                message,
+                color = Color(0xFFFECACA),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+            if (onRetry != null) {
+                TextButton(
+                    onClick = onRetry,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                ) {
+                    Text("Retry", color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
     }
 }

@@ -8,17 +8,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 
+/**
+ * Matches the hosted personal web tracker (`frontend/src/index.css` & `ProfileSwitch.tsx`):
+ * - Neutral dark `#181818` background, `#1E1E1E` cards, `#262626` elevated surfaces, `#EBEBEB` text
+ * - Main = crisp neutral white/charcoal button & subtle framing
+ * - Alt  = unmistakable Amber (`#F59E0B`) border, tint, badge, and primary CTA
+ */
 object ScannerColors {
-    val BgDeep = Color(0xFF0B1120)
-    val SurfaceCard = Color(0xFF131C2E)
-    val SurfaceElevated = Color(0xFF1C2740)
-    val BorderSubtle = Color(0xFF2A3854)
-    val TextPrimary = Color(0xFFF8FAFC)
-    val TextSecondary = Color(0xFF94A3B8)
+    val BgDeep = Color(0xFF181818)
+    val SurfaceCard = Color(0xFF1E1E1E)
+    val SurfaceElevated = Color(0xFF262626)
+    val BorderSubtle = Color(0xFF333333)
+    val TextPrimary = Color(0xFFEBEBEB)
+    val TextSecondary = Color(0xFFA3A3A3)
+    val TextMuted = Color(0xFF737373)
     val Emerald = Color(0xFF22C55E)
     val EmeraldContainer = Color(0xFF0F291E)
     val Amber = Color(0xFFF59E0B)
-    val AmberContainer = Color(0xFF332109)
+    val AmberContainer = Color(0xFF2A200D)
     val FoilText = Color(0xFFFCD34D)
     val FoilBg = Color(0xFF451A03)
     val Rose = Color(0xFFEF4444)
@@ -28,9 +35,12 @@ object ScannerColors {
 
 data class ProfilePalette(
     val primary: Color,
+    val onPrimary: Color,
     val bright: Color,
     val container: Color,
     val border: Color,
+    val avatarBg: Color,
+    val avatarText: Color,
     val badgeText: String,
     val title: String,
     val subtitle: String,
@@ -38,22 +48,28 @@ data class ProfilePalette(
 
 object ProfilePalettes {
     val Main = ProfilePalette(
-        primary = Color(0xFF2563EB),
-        bright = Color(0xFF60A5FA),
-        container = Color(0xFF102347),
-        border = Color(0xFF3B82F6),
+        primary = Color(0xFFF5F5F5),
+        onPrimary = Color(0xFF171717),
+        bright = Color(0xFFEBEBEB),
+        container = Color(0xFF242424),
+        border = Color(0xFF525252),
+        avatarBg = Color(0xFF404040),
+        avatarText = Color.White,
         badgeText = "M",
-        title = "MAIN",
-        subtitle = "Main account",
+        title = "Main",
+        subtitle = "Main collection",
     )
 
     val Alt = ProfilePalette(
-        primary = Color(0xFF7C3AED),
-        bright = Color(0xFFC084FC),
-        container = Color(0xFF231245),
-        border = Color(0xFFA855F7),
+        primary = Color(0xFFF59E0B),
+        onPrimary = Color(0xFF171717),
+        bright = Color(0xFFFBBF24),
+        container = Color(0xFF2A200D),
+        border = Color(0x99F59E0B),
+        avatarBg = Color(0xFFF59E0B),
+        avatarText = Color(0xFF171717),
         badgeText = "A",
-        title = "ALT",
+        title = "Alt",
         subtitle = "Private Space",
     )
 
@@ -68,23 +84,28 @@ fun ScannerTheme(
     val target = ProfilePalettes.forProfile(isAlt)
     val primary by animateColorAsState(
         targetValue = target.primary,
-        animationSpec = tween(durationMillis = 220),
+        animationSpec = tween(durationMillis = 200),
         label = "themePrimary",
+    )
+    val onPrimary by animateColorAsState(
+        targetValue = target.onPrimary,
+        animationSpec = tween(durationMillis = 200),
+        label = "themeOnPrimary",
     )
     val primaryContainer by animateColorAsState(
         targetValue = target.container,
-        animationSpec = tween(durationMillis = 220),
+        animationSpec = tween(durationMillis = 200),
         label = "themePrimaryContainer",
     )
     val secondary by animateColorAsState(
         targetValue = target.bright,
-        animationSpec = tween(durationMillis = 220),
+        animationSpec = tween(durationMillis = 200),
         label = "themeSecondary",
     )
 
     val scheme = darkColorScheme(
         primary = primary,
-        onPrimary = Color.White,
+        onPrimary = onPrimary,
         primaryContainer = primaryContainer,
         onPrimaryContainer = ScannerColors.TextPrimary,
         secondary = secondary,

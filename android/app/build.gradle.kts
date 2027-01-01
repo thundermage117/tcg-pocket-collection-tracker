@@ -1,6 +1,7 @@
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import java.io.File
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -30,6 +31,16 @@ val frontendEnv = readEnvLocal(rootProject.file("../frontend/.env.local"))
 val defaultSupabaseUrl = frontendEnv["VITE_SUPABASE_URL"].orEmpty()
 val defaultSupabaseAnonKey = frontendEnv["VITE_SUPABASE_ANON_KEY"].orEmpty()
 
+val releaseKeystorePropsFile = listOf(
+    File(System.getProperty("user.home"), ".tcg-pocket-scanner/keystore.properties"),
+    rootProject.file("keystore.properties"),
+).firstOrNull { it.exists() }
+val releaseKeystoreProps = Properties().apply {
+    if (releaseKeystorePropsFile != null) {
+        releaseKeystorePropsFile.inputStream().use { load(it) }
+    }
+}
+
 android {
     namespace = "com.tcgpocket.scanner"
     compileSdk = 36
@@ -40,15 +51,36 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "1.0.0"
 
         buildConfigField("String", "DEFAULT_SUPABASE_URL", escapeBuildConfigString(defaultSupabaseUrl))
         buildConfigField("String", "DEFAULT_SUPABASE_ANON_KEY", escapeBuildConfigString(defaultSupabaseAnonKey))
     }
 
+    signingConfigs {
+        val storePath = releaseKeystoreProps.getProperty("storeFile")
+        val storePass = releaseKeystoreProps.getProperty("storePassword")
+        val alias = releaseKeystoreProps.getProperty("keyAlias")
+        val keyPass = releaseKeystoreProps.getProperty("keyPassword")
+        if (!storePath.isNullOrBlank() && !storePass.isNullOrBlank() && !alias.isNullOrBlank() && !keyPass.isNullOrBlank()) {
+            create("release") {
+                storeFile = File(storePath)
+                storePassword = storePass
+                keyAlias = alias
+                keyPassword = keyPass
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 

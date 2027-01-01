@@ -43,6 +43,7 @@ data class FrameScanResult(
     val badgeCount: Int,
     val candidates: List<CardCandidate>,
     val elapsedMs: Long,
+    val hasUnloadedPlaceholders: Boolean = false,
 )
 
 /**
@@ -105,6 +106,7 @@ object BadgeScanner {
         val minH = (300.0 * sy).roundToInt()
 
         val candidates = ArrayList<CardCandidate>(badges.size)
+        var anyPlaceholder = false
         for (b in badges) {
             if (b.y2 - cardH < minTopAllowed) continue // skip partially cut top row
             if (b.y2 >= maxBotAllowed) continue // skip badges clipped at bottom edge (e.g. Slowbro in frame_0017)
@@ -121,8 +123,13 @@ object BadgeScanner {
                 continue
             }
 
-            val digitRes = digitRecognizer.recognize(argb, width, height, b)
             val crop = extractCrop(argb, width, x1, y1, cw, ch)
+            if (isBlankPlaceholder(crop, cw, ch)) {
+                anyPlaceholder = true
+                continue
+            }
+
+            val digitRes = digitRecognizer.recognize(argb, width, height, b)
             val preMasked = if (digitRes.count != null && digitRes.count >= 10) {
                 neutralizeGoldBorder(crop, cw, ch)
             } else {
@@ -166,7 +173,7 @@ object BadgeScanner {
         }
 
         val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
-        return FrameScanResult(layout, cardW, badges.size, candidates, elapsedMs)
+        return FrameScanResult(layout, cardW, badges.size, candidates, elapsedMs, anyPlaceholder)
     }
 
     /**
@@ -276,6 +283,16 @@ object BadgeScanner {
                 abs((px and 0xFF) - SLATE_B) <= SLATE_TOL
         }
 
+        fun isWhiteDigitPx(x: Int, y: Int): Boolean {
+            val px = argb[y * width + x]
+            val r = (px ushr 16) and 0xFF
+            val g = (px ushr 8) and 0xFF
+            val b = px and 0xFF
+            val lum = (r * 77 + g * 150 + b * 29) ushr 8
+            val sat = max(r, max(g, b)) - min(r, min(g, b))
+            return lum > 165 && sat < 55
+        }
+
         val badges = ArrayList<DetectedBadge>()
         val totalPx2 = sw * sh
         for (start in 0 until totalPx2) {
@@ -340,16 +357,25 @@ object BadgeScanner {
                 val fMinY = max(safeTop, safeTop + minY2 * 2 - 4)
                 var fMaxY = min(safeBot - 1, safeTop + maxY2 * 2 + 5)
 
-                // Tighten bottom edge to the exact last row containing slate pixels in the middle third.
+                // Tighten bottom edge to the exact last badge row: require slate >= 15% (so we
+                // never stop on the grey background below the card) AND slate + white digits >= 45%
+                // (so wide 2-digit counts like 10/12/14/19 never get bottom-clipped).
                 val midX1 = fMinX + (fMaxX - fMinX) / 4
                 val midX2 = fMaxX - (fMaxX - fMinX) / 4
                 while (fMaxY > fMinY) {
-                    var hit = 0
+                    var slateHit = 0
+                    var digitHit = 0
                     val span = max(1, midX2 - midX1 + 1)
                     for (xx in midX1..midX2 step 2) {
-                        if (isFullSlate(xx, fMaxY)) hit += 2
+                        if (isFullSlate(xx, fMaxY)) {
+                            slateHit += 2
+                        } else if (isWhiteDigitPx(xx, fMaxY)) {
+                            digitHit += 2
+                        }
                     }
-                    if (hit.toFloat() / span.toFloat() >= 0.45f) break
+                    val slateFrac = slateHit.toFloat() / span.toFloat()
+                    val totalFrac = (slateHit + digitHit).toFloat() / span.toFloat()
+                    if (slateFrac >= 0.15f && totalFrac >= 0.45f) break
                     fMaxY--
                 }
 
@@ -529,6 +555,50 @@ object BadgeScanner {
         return out
     }
 
+    /** Detects TCG Pocket's unloaded solid light-grey card placeholders before hashing. */
+    private fun isBlankPlaceholder(crop: IntArray, cw: Int, ch: Int): Boolean {
+        val x0 = (cw * 0.20).roundToInt().coerceIn(0, cw - 1)
+        val x1 = (cw * 0.80).roundToInt().coerceIn(x0 + 1, cw)
+        val y0 = (ch * 0.20).roundToInt().coerceIn(0, ch - 1)
+        val y1 = (ch * 0.80).roundToInt().coerceIn(y0 + 1, ch)
+        var sumR = 0.0
+        var sumG = 0.0
+        var sumB = 0.0
+        var sumR2 = 0.0
+        var sumG2 = 0.0
+        var sumB2 = 0.0
+        var cnt = 0
+        var y = y0
+        while (y < y1) {
+            val off = y * cw
+            var x = x0
+            while (x < x1) {
+                val px = crop[off + x]
+                val r = ((px ushr 16) and 0xFF).toDouble()
+                val g = ((px ushr 8) and 0xFF).toDouble()
+                val b = (px and 0xFF).toDouble()
+                sumR += r
+                sumG += g
+                sumB += b
+                sumR2 += r * r
+                sumG2 += g * g
+                sumB2 += b * b
+                cnt++
+                x += 8
+            }
+            y += 8
+        }
+        if (cnt == 0) return false
+        val inv = 1.0 / cnt
+        val mr = sumR * inv
+        val mg = sumG * inv
+        val mb = sumB * inv
+        val stdR = kotlin.math.sqrt(max(0.0, sumR2 * inv - mr * mr))
+        val stdG = kotlin.math.sqrt(max(0.0, sumG2 * inv - mg * mg))
+        val stdB = kotlin.math.sqrt(max(0.0, sumB2 * inv - mb * mb))
+        return (stdR + stdG + stdB) / 3.0 < 10.0
+    }
+
     /** Replace the bottom-left slate badge with median nearby card pixels before hashing (+0.05 sim). */
     private fun maskBadgeRegion(
         crop: IntArray,
@@ -547,31 +617,38 @@ object BadgeScanner {
 
         val sx1 = min(cw - 1, x2 + 4)
         val sx2 = min(cw, x2 + 64)
-        val sampleCount = (y2 - y1) * (sx2 - sx1)
-        if (sampleCount <= 0) return out
+        val rows = (y2 - y1 + 1) / 2
+        val cols = (sx2 - sx1 + 1) / 2
+        val maxSamples = rows * cols
+        if (maxSamples <= 0) return out
 
-        val rs = IntArray(sampleCount)
-        val gs = IntArray(sampleCount)
-        val bs = IntArray(sampleCount)
+        val rs = IntArray(maxSamples)
+        val gs = IntArray(maxSamples)
+        val bs = IntArray(maxSamples)
         var n = 0
-        for (y in y1 until y2) {
+        var y = y1
+        while (y < y2) {
             val off = y * cw
-            for (x in sx1 until sx2) {
+            var x = sx1
+            while (x < sx2) {
                 val px = out[off + x]
                 rs[n] = (px ushr 16) and 0xFF
                 gs[n] = (px ushr 8) and 0xFF
                 bs[n] = px and 0xFF
                 n++
+                x += 2
             }
+            y += 2
         }
-        rs.sort()
-        gs.sort()
-        bs.sort()
+        if (n == 0) return out
+        rs.sort(0, n)
+        gs.sort(0, n)
+        bs.sort(0, n)
         val fill = (0xFF shl 24) or (rs[n / 2] shl 16) or (gs[n / 2] shl 8) or bs[n / 2]
-        for (y in y1 until y2) {
-            val off = y * cw
-            for (x in x1 until x2) {
-                out[off + x] = fill
+        for (yy in y1 until y2) {
+            val off = yy * cw
+            for (xx in x1 until x2) {
+                out[off + xx] = fill
             }
         }
         return out

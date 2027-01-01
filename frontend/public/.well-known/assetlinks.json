@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.tcgpocket.scanner",
+      "sha256_cert_fingerprints": ["19:D0:63:B1:E7:84:C0:A6:35:0D:48:AD:35:78:BC:22:17:5C:74:28:53:EC:E4:2A:DE:06:D8:01:99:A9:39:60"]
+    }
+  }
+]

@@ -1,15 +1,24 @@
 package com.tcgpocket.scanner.data
 
+import com.tcgpocket.scanner.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
+import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.ConnectException
+import java.net.InetAddress
+import java.net.SocketTimeoutException
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
@@ -32,10 +41,93 @@ data class CardAmountUpdate(
  */
 class SupabaseClient(private val sessionStore: SessionStore) {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
-    private val http = OkHttpClient.Builder()
+    private val pool = ConnectionPool(5, 5, TimeUnit.MINUTES)
+
+    // Resilient DNS: tries system resolver first, then falls back to Cloudflare DoH (1.1.1.1)
+    // to survive transient Android app-unfreeze or ISP DNS drops on `*.supabase.co`.
+    private val dohHttp = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
+    private val fallbackDns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            return try {
+                Dns.SYSTEM.lookup(hostname)
+            } catch (sysErr: UnknownHostException) {
+                resolveViaCloudflareDoh(hostname).ifEmpty { throw sysErr }
+            }
+        }
+    }
+
+    private fun resolveViaCloudflareDoh(hostname: String): List<InetAddress> {
+        val safeHost = hostname.trim().lowercase()
+        if (safeHost.isEmpty() || !safeHost.contains('.')) return emptyList()
+        return runCatching {
+            val encoded = URLEncoder.encode(safeHost, "UTF-8")
+            val req = Request.Builder()
+                .url("https://1.1.1.1/dns-query?name=$encoded&type=A")
+                .header("Accept", "application/dns-json")
+                .get()
+                .build()
+            dohHttp.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                val text = String(readBoundedBytes(resp.body, 64 * 1024), Charsets.UTF_8)
+                val answers = JSONObject(text).optJSONArray("Answer") ?: return emptyList()
+                val result = ArrayList<InetAddress>(answers.length())
+                for (i in 0 until answers.length()) {
+                    val ans = answers.optJSONObject(i) ?: continue
+                    if (ans.optInt("type") != 1) continue // A record only
+                    val ipStr = ans.optString("data").trim()
+                    if (!IPV4_LITERAL_REGEX.matches(ipStr)) continue
+                    val addr = runCatching { InetAddress.getByName(ipStr) }.getOrNull() ?: continue
+                    if (addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress) {
+                        continue
+                    }
+                    result.add(addr)
+                }
+                result
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun <T> executeWithRetry(attempts: Int = 3, block: () -> T): T {
+        val delays = longArrayOf(350L, 800L)
+        var lastErr: IOException? = null
+        for (i in 0 until attempts) {
+            try {
+                return block()
+            } catch (e: IOException) {
+                val transient = e is UnknownHostException || e is ConnectException || e is SocketTimeoutException
+                if (!transient || i == attempts - 1) throw e
+                lastErr = e
+                runCatching { Thread.sleep(delays.getOrElse(i) { 800L }) }
+            }
+        }
+        throw lastErr ?: IOException("Request failed")
+    }
+
+    // Never follow redirects on authenticated requests to prevent token exfiltration.
+    private val authHttp = OkHttpClient.Builder()
+        .connectionPool(pool)
+        .dns(fallbackDns)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    // Public client for static catalog & thumbnail fetches (also blocks HTTP downgrades).
+    private val publicHttp = OkHttpClient.Builder()
+        .connectionPool(pool)
+        .dns(fallbackDns)
+        .followRedirects(true)
+        .followSslRedirects(false)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
     private fun requireConfig(): Pair<String, String> {
@@ -44,7 +136,27 @@ class SupabaseClient(private val sessionStore: SessionStore) {
         if (url.isBlank() || key.isBlank()) {
             throw IOException("Missing Supabase URL or anon key")
         }
-        return url to key
+        val safeUrl = UrlValidator.requireSupabaseUrl(url, BuildConfig.DEFAULT_SUPABASE_URL)
+        return safeUrl to key
+    }
+
+    private fun readBoundedBytes(body: ResponseBody?, maxBytes: Int): ByteArray {
+        val stream = body?.byteStream() ?: return ByteArray(0)
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        stream.use { input ->
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) {
+                    throw IOException("Response exceeded size limit ($maxBytes bytes)")
+                }
+                out.write(buf, 0, n)
+            }
+        }
+        return out.toByteArray()
     }
 
     suspend fun sendOtp(email: String) = withContext(Dispatchers.IO) {
@@ -60,9 +172,12 @@ class SupabaseClient(private val sessionStore: SessionStore) {
             .header("Content-Type", "application/json")
             .post(body)
             .build()
-        http.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IOException("Send OTP failed (${resp.code}): ${resp.body?.string().orEmpty()}")
+        executeWithRetry {
+            authHttp.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val msg = UrlValidator.sanitizeErrorBody(resp.body?.string().orEmpty())
+                    throw IOException("Send OTP failed (${resp.code}): $msg")
+                }
             }
         }
     }
@@ -81,27 +196,34 @@ class SupabaseClient(private val sessionStore: SessionStore) {
             .header("Content-Type", "application/json")
             .post(body)
             .build()
-        http.newCall(req).execute().use { resp ->
-            val txt = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw IOException("Verify OTP failed (${resp.code}): $txt")
+        executeWithRetry {
+            authHttp.newCall(req).execute().use { resp ->
+                val txt = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IOException("Verify OTP failed (${resp.code}): ${UrlValidator.sanitizeErrorBody(txt)}")
+                }
+                val session = parseAuthResponse(txt, email.trim())
+                sessionStore.saveAuthSession(session)
+                session
             }
-            val session = parseAuthResponse(txt, email.trim())
-            sessionStore.saveAuthSession(session)
-            session
         }
     }
 
     suspend fun logout() = withContext(Dispatchers.IO) {
         val existing = sessionStore.getAuthSession()
         if (existing != null && sessionStore.supabaseUrl.isNotBlank() && sessionStore.supabaseAnonKey.isNotBlank()) {
-            val req = Request.Builder()
-                .url("${sessionStore.supabaseUrl}/auth/v1/logout")
-                .header("apikey", sessionStore.supabaseAnonKey)
-                .header("Authorization", "Bearer ${existing.accessToken}")
-                .post("".toRequestBody(jsonMedia))
-                .build()
-            runCatching { http.newCall(req).execute().close() }
+            val safeBase = runCatching {
+                UrlValidator.requireSupabaseUrl(sessionStore.supabaseUrl, BuildConfig.DEFAULT_SUPABASE_URL)
+            }.getOrNull()
+            if (safeBase != null) {
+                val req = Request.Builder()
+                    .url("$safeBase/auth/v1/logout")
+                    .header("apikey", sessionStore.supabaseAnonKey)
+                    .header("Authorization", "Bearer ${existing.accessToken}")
+                    .post("".toRequestBody(jsonMedia))
+                    .build()
+                runCatching { authHttp.newCall(req).execute().close() }
+            }
         }
         sessionStore.clearAuthSession()
     }
@@ -123,14 +245,16 @@ class SupabaseClient(private val sessionStore: SessionStore) {
             .header("Content-Type", "application/json")
             .post(body)
             .build()
-        http.newCall(req).execute().use { resp ->
-            val txt = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw IOException("Session expired (${resp.code}): $txt")
+        executeWithRetry {
+            authHttp.newCall(req).execute().use { resp ->
+                val txt = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IOException("Session expired (${resp.code}): ${UrlValidator.sanitizeErrorBody(txt)}")
+                }
+                val refreshed = parseAuthResponse(txt, session.email)
+                sessionStore.saveAuthSession(refreshed)
+                refreshed
             }
-            val refreshed = parseAuthResponse(txt, session.email)
-            sessionStore.saveAuthSession(refreshed)
-            refreshed
         }
     }
 
@@ -172,25 +296,27 @@ class SupabaseClient(private val sessionStore: SessionStore) {
                 .get()
                 .build()
 
-            val pageSize = http.newCall(req).execute().use { resp ->
-                val txt = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) {
-                    throw IOException("Fetch collection failed (${resp.code}): $txt")
+            val pageSize = executeWithRetry {
+                authHttp.newCall(req).execute().use { resp ->
+                    val txt = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        throw IOException("Fetch collection failed (${resp.code}): ${UrlValidator.sanitizeErrorBody(txt)}")
+                    }
+                    val arr = JSONArray(txt)
+                    for (i in 0 until arr.length()) {
+                        val row = arr.getJSONObject(i)
+                        val iid = row.getInt("internal_id")
+                        val wanted = if (row.isNull("amount_wanted")) null else row.getInt("amount_wanted")
+                        result[iid] = CollectionEntry(
+                            internalId = iid,
+                            amountOwned = row.getInt("amount_owned"),
+                            amountWanted = wanted,
+                            collected = row.getBoolean("collected"),
+                        )
+                        afterId = iid
+                    }
+                    arr.length()
                 }
-                val arr = JSONArray(txt)
-                for (i in 0 until arr.length()) {
-                    val row = arr.getJSONObject(i)
-                    val iid = row.getInt("internal_id")
-                    val wanted = if (row.isNull("amount_wanted")) null else row.getInt("amount_wanted")
-                    result[iid] = CollectionEntry(
-                        internalId = iid,
-                        amountOwned = row.getInt("amount_owned"),
-                        amountWanted = wanted,
-                        collected = row.getBoolean("collected"),
-                    )
-                    afterId = iid
-                }
-                arr.length()
             }
             if (pageSize < PAGE_SIZE) break
         }
@@ -235,9 +361,12 @@ class SupabaseClient(private val sessionStore: SessionStore) {
             .header("Prefer", "resolution=merge-duplicates,return=minimal")
             .post(rows.toString().toRequestBody(jsonMedia))
             .build()
-        http.newCall(upsertReq).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IOException("Upsert card_amounts failed (${resp.code}): ${resp.body?.string().orEmpty()}")
+        executeWithRetry {
+            authHttp.newCall(upsertReq).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val msg = UrlValidator.sanitizeErrorBody(resp.body?.string().orEmpty())
+                    throw IOException("Upsert card_amounts failed (${resp.code}): $msg")
+                }
             }
         }
 
@@ -251,9 +380,12 @@ class SupabaseClient(private val sessionStore: SessionStore) {
             .header("Prefer", "return=minimal")
             .patch(tsBody)
             .build()
-        http.newCall(tsReq).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IOException("Update timestamp failed (${resp.code}): ${resp.body?.string().orEmpty()}")
+        executeWithRetry {
+            authHttp.newCall(tsReq).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val msg = UrlValidator.sanitizeErrorBody(resp.body?.string().orEmpty())
+                    throw IOException("Update timestamp failed (${resp.code}): $msg")
+                }
             }
         }
     }
@@ -264,30 +396,36 @@ class SupabaseClient(private val sessionStore: SessionStore) {
 
     /** Optional helper to pull updated hashes + cards metadata from a Vercel deployment. */
     suspend fun fetchCatalog(catalogBaseUrl: String): Pair<String, String> = withContext(Dispatchers.IO) {
-        val base = catalogBaseUrl.trimEnd('/')
+        val base = UrlValidator.requireHttpsUrl(catalogBaseUrl)
         val hashesReq = Request.Builder().url("$base/hashes/en-US/hashes.json").get().build()
-        val hashesText = http.newCall(hashesReq).execute().use { resp ->
-            if (!resp.isSuccessful) throw IOException("Fetch hashes failed (${resp.code})")
-            resp.body?.string().orEmpty()
+        val hashesText = executeWithRetry {
+            publicHttp.newCall(hashesReq).execute().use { resp ->
+                if (!resp.isSuccessful) throw IOException("Fetch hashes failed (${resp.code})")
+                String(readBoundedBytes(resp.body, MAX_HASHES_BYTES), Charsets.UTF_8)
+            }
         }
         val cardsReq = Request.Builder().url("$base/cards_index.json").get().build()
-        val cardsText = http.newCall(cardsReq).execute().use { resp ->
-            if (!resp.isSuccessful) throw IOException("Fetch cards_index.json failed (${resp.code})")
-            resp.body?.string().orEmpty()
+        val cardsText = executeWithRetry {
+            publicHttp.newCall(cardsReq).execute().use { resp ->
+                if (!resp.isSuccessful) throw IOException("Fetch cards_index.json failed (${resp.code})")
+                String(readBoundedBytes(resp.body, MAX_CARDS_INDEX_BYTES), Charsets.UTF_8)
+            }
         }
         hashesText to cardsText
     }
 
     /** Fetch & lightly cache a card reference WebP thumbnail. */
     suspend fun fetchImageBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
+        if (!UrlValidator.isSafeHttpsUrl(url)) return@withContext null
         synchronized(imageCache) {
             imageCache[url]?.let { return@withContext it }
         }
         runCatching {
             val req = Request.Builder().url(url).get().build()
-            http.newCall(req).execute().use { resp ->
+            publicHttp.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching null
-                val bytes = resp.body?.bytes() ?: return@runCatching null
+                val bytes = readBoundedBytes(resp.body, MAX_IMAGE_BYTES)
+                if (bytes.isEmpty()) return@runCatching null
                 synchronized(imageCache) { imageCache[url] = bytes }
                 bytes
             }
@@ -295,6 +433,10 @@ class SupabaseClient(private val sessionStore: SessionStore) {
     }
 
     companion object {
+        private val IPV4_LITERAL_REGEX = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$")
         private const val PAGE_SIZE = 1000
+        private const val MAX_HASHES_BYTES = 20 * 1024 * 1024
+        private const val MAX_CARDS_INDEX_BYTES = 10 * 1024 * 1024
+        private const val MAX_IMAGE_BYTES = 2 * 1024 * 1024
     }
 }

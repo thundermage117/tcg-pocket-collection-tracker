@@ -388,4 +388,34 @@ class VisionParityTest {
         val r06 = byId(f06)
         assertEquals(false, r06["B3-6"]?.occludedUi) // Grovyle foil twin stays in ?
     }
+
+    @Test
+    fun unloadedPlaceholdersSkippedAndTwoDigitBadgesNotClipped() {
+        val catalog = loadCatalog()
+
+        // 1. Unloaded grey placeholders in 132929/frame_0002.jpg must be skipped cleanly
+        val fBlank = File(repoRoot, "android-scanner-poc/out/phone_debug/20270101_132929/frame_0002.jpg")
+        assumeTrue("132929/frame_0002.jpg not present", fBlank.exists())
+        run {
+            val (argb, w, h) = loadImageArgb(fBlank)
+            val res = BadgeScanner.scanFrame(argb, w, h, catalog)
+            println("132929/frame_0002: placeholders=${res.hasUnloadedPlaceholders} candidates=${res.candidates.size} ms=${res.elapsedMs}")
+            assertTrue("Expected unloaded placeholders detected", res.hasUnloadedPlaceholders)
+            assertEquals("Expected 0 blank placeholder candidates", 0, res.candidates.size)
+        }
+
+        // 2. Two-digit `10` badges in 130703/frame_0004.jpg must NOT be bottom-clipped (0 ocr_failed)
+        val f10 = File(repoRoot, "android-scanner-poc/out/phone_debug/20270101_130703/frame_0004.jpg")
+        if (f10.exists()) {
+            val (argb, w, h) = loadImageArgb(f10)
+            val res = BadgeScanner.scanFrame(argb, w, h, catalog)
+            val failed = res.candidates.filter { it.digitResult.count == null }
+            println("130703/frame_0004: cards=${res.candidates.size} ocrFailed=${failed.size} ms=${res.elapsedMs}")
+            for (c in res.candidates) {
+                val top = c.topMatches.first()
+                println("  ${top.cardId} ${top.name}: count=${c.digitResult.count} raw=${c.digitResult.rawDebug}")
+            }
+            assertEquals("Expected 0 OCR failures on 10-copy badges: ${failed.map { it.digitResult.rawDebug }}", 0, failed.size)
+        }
+    }
 }

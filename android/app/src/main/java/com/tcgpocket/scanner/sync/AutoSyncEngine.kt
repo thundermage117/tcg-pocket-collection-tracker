@@ -205,6 +205,8 @@ class AutoSyncEngine(
                 action = "skipped_sort_btn"
             } else if (cand.occludedUi && layout == ScanLayout.BINDER && top.margin < AMBIGUOUS_MARGIN_THRESHOLD) {
                 action = "skipped_ui_occluded"
+            } else if (top.similarity < MIN_AMBIGUOUS_SIMILARITY) {
+                action = "low_sim_ignored"
             } else if (top.margin < AMBIGUOUS_MARGIN_THRESHOLD) {
                 flagged = true
                 action = "queued_ambiguous"
@@ -403,11 +405,28 @@ class AutoSyncEngine(
         _state.update { it.copy(ambiguousQueue = emptyList()) }
     }
 
+    fun clearOnLogout() {
+        collection = HashMap()
+        loadedProfileEmail = null
+        pendingBinderCounts.clear()
+        ambiguousSeenKeys.clear()
+        lastSavedBatch = null
+        runCatching { ambiguousDir?.deleteRecursively() }
+        _state.update {
+            ScannerUiState(
+                activeProfileLabel = if (sessionStore.isAltProfile) "Alt" else "Main",
+                catalogHashCount = it.catalogHashCount,
+            )
+        }
+    }
+
     private fun saveAmbiguousCrop(itemId: String, cand: CardCandidate): String? {
         val dir = ambiguousDir ?: return null
+        val safeName = itemId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        if (safeName.isBlank()) return null
         return runCatching {
             dir.mkdirs()
-            val outFile = File(dir, "$itemId.jpg")
+            val outFile = File(dir, "$safeName.jpg")
             val bmp = Bitmap.createBitmap(cand.croppedArgb, cand.cropW, cand.cropH, Bitmap.Config.ARGB_8888)
             FileOutputStream(outFile).use { fos ->
                 bmp.compress(Bitmap.CompressFormat.JPEG, 85, fos)
@@ -428,6 +447,7 @@ class AutoSyncEngine(
     companion object {
         const val AUTO_SAVE_MARGIN_THRESHOLD = 0.04f
         const val AMBIGUOUS_MARGIN_THRESHOLD = 0.04f
+        const val MIN_AMBIGUOUS_SIMILARITY = 0.70f
         const val HIGH_CONF_DIGIT_SCORE = 0.88f
         const val HIGH_CONF_DIGIT_MARGIN = 0.20f
     }
