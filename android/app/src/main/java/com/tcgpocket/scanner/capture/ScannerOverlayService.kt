@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -66,8 +67,10 @@ class ScannerOverlayService : Service() {
     private var overlayRoot: LinearLayout? = null
     private var pillView: LinearLayout? = null
     private var profileBtn: TextView? = null
-    private var pauseBtn: TextView? = null
+    private var statusDot: TextView? = null
     private var statusText: TextView? = null
+    private var ambigChip: TextView? = null
+    private var pauseBtn: TextView? = null
     private var toastRow: LinearLayout? = null
     private var toastText: TextView? = null
 
@@ -312,47 +315,72 @@ class ScannerOverlayService : Service() {
                 mainHandler.post {
                     val isAlt = st.activeProfileLabel == "Alt"
                     profileBtn?.text = if (isAlt) "A" else "M"
-                    profileBtn?.background = roundedBg(if (isAlt) "#7C3AED" else "#2563EB", 12f)
+                    profileBtn?.background = circleBg(
+                        fillHex = if (isAlt) "#7C3AED" else "#2563EB",
+                        strokeHex = if (isAlt) "#C084FC" else "#60A5FA",
+                        strokeDp = 1f,
+                    )
 
-                    val baseFill = if (isAlt) "#E61B1130" else "#E60F172A"
+                    val baseFill = if (isAlt) "#EB1B1130" else "#EB0F172A"
                     val baseBorder = if (isAlt) "#88A855F7" else "#663B82F6"
                     val scanBorder = if (isAlt) "#A855F7" else "#38BDF8"
 
                     when {
                         st.isScanningPaused -> {
+                            statusDot?.setTextColor(Color.parseColor("#FBBF24"))
                             pauseBtn?.text = "▶"
+                            pauseBtn?.textSize = 11f
                             pauseBtn?.setTextColor(Color.parseColor("#FBBF24"))
+                            pauseBtn?.background = circleBg("#33F59E0B", "#80F59E0B", 1f)
                             pillView?.background = pillBg(baseFill, baseBorder)
                         }
                         st.scanPhase == PillScanPhase.PAGE_DONE -> {
-                            pauseBtn?.text = "●"
-                            pauseBtn?.setTextColor(Color.parseColor("#22C55E"))
-                            pillView?.background = pillBg("#E60F291E", "#22C55E")
+                            statusDot?.setTextColor(Color.parseColor("#22C55E"))
+                            pauseBtn?.text = "❚❚"
+                            pauseBtn?.textSize = 9f
+                            pauseBtn?.setTextColor(Color.parseColor("#CBD5E1"))
+                            pauseBtn?.background = circleBg("#1FFFFFFF", null, 0f)
+                            pillView?.background = pillBg("#EB0F291E", "#22C55E")
                         }
                         st.scanPhase == PillScanPhase.SCANNING -> {
-                            pauseBtn?.text = "●"
-                            pauseBtn?.setTextColor(Color.parseColor(scanBorder))
+                            statusDot?.setTextColor(Color.parseColor(scanBorder))
+                            pauseBtn?.text = "❚❚"
+                            pauseBtn?.textSize = 9f
+                            pauseBtn?.setTextColor(Color.parseColor("#CBD5E1"))
+                            pauseBtn?.background = circleBg("#1FFFFFFF", null, 0f)
                             pillView?.background = pillBg(baseFill, scanBorder)
                         }
                         st.scanPhase == PillScanPhase.MOVING -> {
-                            pauseBtn?.text = "●"
-                            pauseBtn?.setTextColor(Color.parseColor("#F59E0B"))
+                            statusDot?.setTextColor(Color.parseColor("#F59E0B"))
+                            pauseBtn?.text = "❚❚"
+                            pauseBtn?.textSize = 9f
+                            pauseBtn?.setTextColor(Color.parseColor("#CBD5E1"))
+                            pauseBtn?.background = circleBg("#1FFFFFFF", null, 0f)
                             pillView?.background = pillBg(baseFill, baseBorder)
                         }
                         else -> {
-                            pauseBtn?.text = "●"
-                            pauseBtn?.setTextColor(Color.parseColor("#9CA3AF"))
+                            statusDot?.setTextColor(Color.parseColor("#94A3B8"))
+                            pauseBtn?.text = "❚❚"
+                            pauseBtn?.textSize = 9f
+                            pauseBtn?.setTextColor(Color.parseColor("#CBD5E1"))
+                            pauseBtn?.background = circleBg("#1FFFFFFF", null, 0f)
                             pillView?.background = pillBg(baseFill, baseBorder)
                         }
                     }
 
                     statusText?.text = when {
                         st.isScanningPaused -> "Paused"
-                        st.ambiguousQueue.isNotEmpty() -> "${st.ambiguousQueue.size}?"
                         st.scanPhase == PillScanPhase.PAGE_DONE -> "Done"
                         st.scanPhase == PillScanPhase.SCANNING -> "Scan"
                         st.scanPhase == PillScanPhase.MOVING -> "Scroll"
                         else -> "Idle"
+                    }
+
+                    if (st.ambiguousQueue.isNotEmpty()) {
+                        ambigChip?.text = "${st.ambiguousQueue.size}?"
+                        ambigChip?.visibility = View.VISIBLE
+                    } else {
+                        ambigChip?.visibility = View.GONE
                     }
 
                     val toast = st.lastToast
@@ -393,6 +421,8 @@ class ScannerOverlayService : Service() {
         removeOverlay()
         val wm = windowManager ?: return
         val density = resources.displayMetrics.density
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
         fun dp(v: Int): Int = (v * density).toInt()
 
         val root = LinearLayout(this).apply {
@@ -405,69 +435,119 @@ class ScannerOverlayService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = pillBg(
-                if (isAlt) "#E61B1130" else "#E60F172A",
+                if (isAlt) "#EB1B1130" else "#EB0F172A",
                 if (isAlt) "#88A855F7" else "#663B82F6",
             )
-            setPadding(dp(6), dp(5), dp(8), dp(5))
-            elevation = dp(6).toFloat()
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            elevation = dp(8).toFloat()
         }
         pillView = pill
 
+        // Left: read-only circular profile avatar (M = Blue, A = Purple)
         val pBtn = TextView(this).apply {
-            text = if (app.sessionStore.isAltProfile) "A" else "M"
-            textSize = 13f
+            text = if (isAlt) "A" else "M"
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            background = roundedBg(if (app.sessionStore.isAltProfile) "#7C3AED" else "#2563EB", 12f)
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { rightMargin = dp(6) }
+            background = circleBg(
+                fillHex = if (isAlt) "#7C3AED" else "#2563EB",
+                strokeHex = if (isAlt) "#C084FC" else "#60A5FA",
+                strokeDp = 1f,
+            )
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { rightMargin = dp(6) }
         }
         profileBtn = pBtn
 
-        val runBtn = TextView(this).apply {
-            text = "●"
-            textSize = 14f
-            setTextColor(Color.parseColor("#34D399"))
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(26), dp(28)).apply { rightMargin = dp(4) }
-            setOnClickListener { app.syncEngine.togglePaused() }
+        // Center: status dot + fixed-width phase label (tap opens MainActivity)
+        val statusGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(2), dp(4), dp(2))
         }
-        pauseBtn = runBtn
+        val dot = TextView(this).apply {
+            text = "●"
+            textSize = 10f
+            setTextColor(Color.parseColor("#94A3B8"))
+            gravity = Gravity.CENTER
+            setPadding(0, 0, dp(4), 0)
+        }
+        statusDot = dot
 
         val status = TextView(this).apply {
             text = "Idle"
             textSize = 12f
-            minWidth = dp(46)
-            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            minWidth = dp(42)
+            gravity = Gravity.CENTER_VERTICAL
             setTextColor(Color.WHITE)
-            setPadding(dp(2), 0, dp(6), 0)
-            setOnClickListener {
-                startActivity(
-                    Intent(this@ScannerOverlayService, MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                )
-            }
         }
         statusText = status
+        statusGroup.addView(dot)
+        statusGroup.addView(status)
 
+        // Dedicated amber `?` chip (separate so phase status stays visible)
+        val qChip = TextView(this).apply {
+            text = "0?"
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#FCD34D"))
+            gravity = Gravity.CENTER
+            background = chipBg("#451A03", "#F59E0B", 10f)
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { leftMargin = dp(2) }
+        }
+        ambigChip = qChip
+
+        // Subtle divider before controls
+        val divider = View(this).apply {
+            setBackgroundColor(Color.parseColor("#33FFFFFF"))
+            layoutParams = LinearLayout.LayoutParams(dp(1), dp(16)).apply {
+                leftMargin = dp(5)
+                rightMargin = dp(5)
+            }
+        }
+
+        // Explicit Pause / Resume circular chip
+        val runBtn = TextView(this).apply {
+            text = "❚❚"
+            textSize = 9f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#CBD5E1"))
+            gravity = Gravity.CENTER
+            background = circleBg("#1FFFFFFF", null, 0f)
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
+        }
+        pauseBtn = runBtn
+
+        // Close circular chip
         val closeBtn = TextView(this).apply {
             text = "✕"
-            textSize = 13f
-            setTextColor(Color.parseColor("#FCA5A5"))
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#FDA4AF"))
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(24), dp(28))
-            setOnClickListener { stopSelf() }
+            background = circleBg("#1AEF4444", null, 0f)
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { leftMargin = dp(4) }
         }
 
         pill.addView(pBtn)
+        pill.addView(statusGroup)
+        pill.addView(qChip)
+        pill.addView(divider)
         pill.addView(runBtn)
-        pill.addView(status)
         pill.addView(closeBtn)
 
+        // Sleek dark emerald sync toast
         val tRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = roundedBg("#EE064E3B", 14f)
-            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = chipBg("#F007291E", "#22C55E", 14f)
+            setPadding(dp(9), dp(4), dp(7), dp(4))
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -476,13 +556,17 @@ class ScannerOverlayService : Service() {
         }
         val tText = TextView(this).apply {
             textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             setPadding(0, 0, dp(8), 0)
         }
         val undoBtn = TextView(this).apply {
             text = "Undo"
-            textSize = 11f
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#FDE68A"))
+            background = chipBg("#33FDE68A", "#66FDE68A", 8f)
+            setPadding(dp(7), dp(2), dp(7), dp(2))
             setOnClickListener { scope.launch { app.syncEngine.undoLastBatch() } }
         }
         tRow.addView(tText)
@@ -493,6 +577,11 @@ class ScannerOverlayService : Service() {
         root.addView(pill)
         root.addView(tRow)
 
+        val savedX = app.sessionStore.overlayX
+        val savedY = app.sessionStore.overlayY
+        val initX = if (savedX != Int.MIN_VALUE && savedX in dp(4)..(screenW - dp(80))) savedX else dp(16)
+        val initY = if (savedY != Int.MIN_VALUE && savedY in dp(24)..(screenH - dp(80))) savedY else dp(34)
+
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -501,41 +590,79 @@ class ScannerOverlayService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(16)
-            y = dp(34) // sits cleanly above the card grid header
+            x = initX
+            y = initY
         }
 
-        // Allow dragging the pill anywhere on screen
+        // Shared smooth drag-or-click handler so dragging works from ANY part of the pill
+        val touchSlop = dp(6).toFloat()
         var startX = 0
         var startY = 0
         var touchX = 0f
         var touchY = 0f
         var dragging = false
-        pill.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    startX = params.x
-                    startY = params.y
-                    touchX = event.rawX
-                    touchY = event.rawY
-                    dragging = false
-                    false
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = event.rawX - touchX
-                    val dy = event.rawY - touchY
-                    if (abs(dx) > 8f || abs(dy) > 8f) {
-                        dragging = true
-                        params.x = startX + dx.toInt()
-                        params.y = startY + dy.toInt()
-                        wm.updateViewLayout(root, params)
-                        root.post { refreshOverlayBounds() }
+
+        fun openMainApp() {
+            startActivity(
+                Intent(this@ScannerOverlayService, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            )
+        }
+
+        fun attachDragOrClick(view: View, onClick: (() -> Unit)? = null) {
+            view.setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = params.x
+                        startY = params.y
+                        touchX = event.rawX
+                        touchY = event.rawY
+                        dragging = false
+                        if (onClick != null) v.alpha = 0.72f
+                        true
                     }
-                    dragging
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = event.rawX - touchX
+                        val dy = event.rawY - touchY
+                        if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                            dragging = true
+                            v.alpha = 1f
+                        }
+                        if (dragging) {
+                            val maxX = (screenW - root.width - dp(4)).coerceAtLeast(dp(4))
+                            val maxY = (screenH - root.height - dp(24)).coerceAtLeast(dp(24))
+                            params.x = (startX + dx.toInt()).coerceIn(dp(4), maxX)
+                            params.y = (startY + dy.toInt()).coerceIn(dp(24), maxY)
+                            wm.updateViewLayout(root, params)
+                            root.post { refreshOverlayBounds() }
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        v.alpha = 1f
+                        if (dragging) {
+                            app.sessionStore.overlayX = params.x
+                            app.sessionStore.overlayY = params.y
+                        } else {
+                            onClick?.invoke()
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        v.alpha = 1f
+                        true
+                    }
+                    else -> false
                 }
-                else -> dragging
             }
         }
+
+        attachDragOrClick(pill)
+        attachDragOrClick(pBtn) // read-only profile badge: draggable, no accidental swap
+        attachDragOrClick(statusGroup) { openMainApp() }
+        attachDragOrClick(qChip) { openMainApp() }
+        attachDragOrClick(runBtn) { app.syncEngine.togglePaused() }
+        attachDragOrClick(closeBtn) { stopSelf() }
 
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refreshOverlayBounds() }
         wm.addView(root, params)
@@ -553,16 +680,28 @@ class ScannerOverlayService : Service() {
     private fun pillBg(fillHex: String, strokeHex: String?): GradientDrawable =
         GradientDrawable().apply {
             setColor(Color.parseColor(fillHex))
-            cornerRadius = 24f * resources.displayMetrics.density
+            cornerRadius = 22f * resources.displayMetrics.density
             if (strokeHex != null) {
                 setStroke((1.5f * resources.displayMetrics.density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
             }
         }
 
-    private fun roundedBg(hex: String, radiusDp: Float): GradientDrawable =
+    private fun circleBg(fillHex: String, strokeHex: String?, strokeDp: Float): GradientDrawable =
         GradientDrawable().apply {
-            setColor(Color.parseColor(hex))
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor(fillHex))
+            if (strokeHex != null && strokeDp > 0f) {
+                setStroke((strokeDp * resources.displayMetrics.density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
+            }
+        }
+
+    private fun chipBg(fillHex: String, strokeHex: String?, radiusDp: Float): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(Color.parseColor(fillHex))
             cornerRadius = radiusDp * resources.displayMetrics.density
+            if (strokeHex != null) {
+                setStroke((1f * resources.displayMetrics.density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
+            }
         }
 
     private fun createNotificationChannel() {

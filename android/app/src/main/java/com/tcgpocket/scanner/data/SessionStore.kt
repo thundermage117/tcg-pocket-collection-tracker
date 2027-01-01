@@ -48,6 +48,14 @@ class SessionStore(context: Context) {
         get() = prefs.getString(KEY_CATALOG_URL, "").orEmpty().trimEnd('/')
         set(value) = prefs.edit().putString(KEY_CATALOG_URL, value.trim().trimEnd('/')).apply()
 
+    var overlayX: Int
+        get() = prefs.getInt(KEY_OVERLAY_X, Int.MIN_VALUE)
+        set(value) = prefs.edit().putInt(KEY_OVERLAY_X, value).apply()
+
+    var overlayY: Int
+        get() = prefs.getInt(KEY_OVERLAY_Y, Int.MIN_VALUE)
+        set(value) = prefs.edit().putInt(KEY_OVERLAY_Y, value).apply()
+
     fun getAuthSession(): AuthSession? {
         val access = prefs.getString(KEY_ACCESS_TOKEN, null) ?: return null
         val refresh = prefs.getString(KEY_REFRESH_TOKEN, null) ?: return null
@@ -90,5 +98,7 @@ class SessionStore(context: Context) {
         private const val KEY_EXP_FILTER = "expansion_filter"
         private const val KEY_DEBUG_MODE = "debug_mode"
         private const val KEY_CATALOG_URL = "catalog_base_url"
+        private const val KEY_OVERLAY_X = "overlay_x"
+        private const val KEY_OVERLAY_Y = "overlay_y"
     }
 }
