@@ -59,8 +59,17 @@ class ScannerApp : Application() {
             File(overrideDir, "cards_index.json").writeText(cardsJson)
             cachedCatalog = catalog
             sessionStore.catalogBaseUrl = baseUrl
+            sessionStore.catalogLastRefreshMs = System.currentTimeMillis()
             syncEngine.updateCatalogCount(catalog.size)
             catalog.size
         }
+    }
+
+    suspend fun refreshCatalogIfStale(maxAgeMs: Long = 12L * 60L * 60L * 1000L): Result<Int?> = withContext(Dispatchers.IO) {
+        val elapsed = System.currentTimeMillis() - sessionStore.catalogLastRefreshMs
+        if (elapsed < maxAgeMs) {
+            return@withContext Result.success(null)
+        }
+        refreshCatalogFromRemote(sessionStore.catalogBaseUrl).map { it }
     }
 }

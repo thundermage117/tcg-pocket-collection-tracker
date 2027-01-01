@@ -79,9 +79,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.browser.customtabs.CustomTabColorSchemeParams
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import com.tcgpocket.scanner.capture.ScannerOverlayService
 import com.tcgpocket.scanner.data.DebugCaptureMode
+import com.tcgpocket.scanner.data.SessionStore
 import com.tcgpocket.scanner.ui.ProfilePalette
 import com.tcgpocket.scanner.ui.ProfilePalettes
 import com.tcgpocket.scanner.ui.ScannerColors
@@ -90,8 +93,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val DEFAULT_IMAGE_BASE_URL =
-    "https://raw.githubusercontent.com/thundermage117/tcg-pocket-collection-tracker/personal/frontend/public"
+private fun openTracker(context: Context, url: String) {
+    val cleanUrl = url.trim().ifBlank { SessionStore.DEFAULT_TRACKER_URL }
+    val uri = Uri.parse(cleanUrl)
+    runCatching {
+        val params = CustomTabColorSchemeParams.Builder()
+            .setToolbarColor(0xFF0B1120.toInt())
+            .build()
+        val intent = CustomTabsIntent.Builder()
+            .setDefaultColorSchemeParams(params)
+            .setColorScheme(CustomTabsIntent.COLOR_SCHEME_DARK)
+            .setShowTitle(true)
+            .build()
+        intent.launchUrl(context, uri)
+    }.onFailure {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+        }
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -156,6 +176,14 @@ private fun ScannerControlScreen(
         expansions = cat.expansions.sorted()
         if (signedInEmail != null) {
             app.syncEngine.refreshCollection(force = false)
+        }
+        launch {
+            app.refreshCatalogIfStale().onSuccess { refreshedCount ->
+                if (refreshedCount != null) {
+                    expansions = app.getCatalog().expansions.sorted()
+                    catalogMessage = "Auto-updated ($refreshedCount hashes)"
+                }
+            }
         }
     }
 
@@ -224,8 +252,29 @@ private fun ScannerControlScreen(
                     color = ScannerColors.TextSecondary,
                 )
             }
-            if (signedInEmail != null) {
-                StatusChip(isLive = uiState.isOverlayRunning)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = ScannerColors.SurfaceCard,
+                    border = BorderStroke(1.dp, ScannerColors.BorderSubtle),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { openTracker(context, catalogUrl.ifBlank { SessionStore.DEFAULT_TRACKER_URL }) },
+                ) {
+                    Text(
+                        "Tracker ↗",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ScannerColors.TextPrimary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+                if (signedInEmail != null) {
+                    StatusChip(isLive = uiState.isOverlayRunning)
+                }
             }
         }
 
@@ -576,7 +625,7 @@ private fun ScannerControlScreen(
 
             // 4. Ambiguous Queue Card (only when non-empty)
             if (uiState.ambiguousQueue.isNotEmpty()) {
-                val imageBaseUrl = catalogUrl.ifBlank { DEFAULT_IMAGE_BASE_URL }.trimEnd('/')
+                val imageBaseUrl = catalogUrl.ifBlank { SessionStore.DEFAULT_TRACKER_URL }.trimEnd('/')
                 CardSurface(borderColor = ScannerColors.Amber.copy(alpha = 0.55f)) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
@@ -1010,8 +1059,11 @@ private fun ScannerControlScreen(
                                 )
                                 DarkTextField(
                                     value = catalogUrl,
-                                    onValueChange = { catalogUrl = it },
-                                    label = "Vercel URL (optional remote hash refresh)",
+                                    onValueChange = {
+                                        catalogUrl = it
+                                        app.sessionStore.catalogBaseUrl = it
+                                    },
+                                    label = "Tracker & Catalog URL",
                                 )
                                 OutlinedButton(
                                     enabled = catalogUrl.isNotBlank(),

@@ -440,6 +440,10 @@ class ScannerOverlayService : Service() {
             )
             setPadding(dp(6), dp(4), dp(6), dp(4))
             elevation = dp(8).toFloat()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
         }
         pillView = pill
 
@@ -464,6 +468,10 @@ class ScannerOverlayService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(2), dp(2), dp(4), dp(2))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
         }
         val dot = TextView(this).apply {
             text = "●"

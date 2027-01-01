@@ -45,8 +45,12 @@ class SessionStore(context: Context) {
         set(value) = prefs.edit().putString(KEY_DEBUG_MODE, value.wireName).apply()
 
     var catalogBaseUrl: String
-        get() = prefs.getString(KEY_CATALOG_URL, "").orEmpty().trimEnd('/')
+        get() = prefs.getString(KEY_CATALOG_URL, "").orEmpty().trimEnd('/').ifBlank { DEFAULT_TRACKER_URL }
         set(value) = prefs.edit().putString(KEY_CATALOG_URL, value.trim().trimEnd('/')).apply()
+
+    var catalogLastRefreshMs: Long
+        get() = prefs.getLong(KEY_CATALOG_LAST_REFRESH_MS, 0L)
+        set(value) = prefs.edit().putLong(KEY_CATALOG_LAST_REFRESH_MS, value).apply()
 
     var overlayX: Int
         get() = prefs.getInt(KEY_OVERLAY_X, Int.MIN_VALUE)
@@ -88,6 +92,7 @@ class SessionStore(context: Context) {
     }
 
     companion object {
+        const val DEFAULT_TRACKER_URL = "https://tcg-pocket-collection-tracker.vercel.app"
         private const val KEY_SUPA_URL = "supabase_url"
         private const val KEY_SUPA_ANON = "supabase_anon_key"
         private const val KEY_ACCESS_TOKEN = "access_token"
@@ -98,6 +103,7 @@ class SessionStore(context: Context) {
         private const val KEY_EXP_FILTER = "expansion_filter"
         private const val KEY_DEBUG_MODE = "debug_mode"
         private const val KEY_CATALOG_URL = "catalog_base_url"
+        private const val KEY_CATALOG_LAST_REFRESH_MS = "catalog_last_refresh_ms"
         private const val KEY_OVERLAY_X = "overlay_x"
         private const val KEY_OVERLAY_Y = "overlay_y"
     }
