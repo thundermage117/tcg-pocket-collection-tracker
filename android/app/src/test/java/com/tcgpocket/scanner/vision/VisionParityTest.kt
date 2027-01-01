@@ -186,6 +186,74 @@ class VisionParityTest {
     }
 
     @Test
+    fun marillGutterAndWonderResultNewPullMatch() {
+        val catalog = loadCatalog()
+        val session2 = File(repoRoot, "android-scanner-poc/out/phone_debug/20270101_114443")
+        assumeTrue("Session 20270101_114443 not present", session2.exists())
+        val ocr = DigitRecognizer()
+
+        // Regression A: frame_0021.jpg — Marill x3 must NOT merge with Mew ex's dark purple corner.
+        val f21 = File(session2, "frame_0021.jpg")
+        if (f21.exists()) {
+            val (argb, w, h) = loadImageArgb(f21)
+            val res = BadgeScanner.scanFrame(argb, w, h, catalog)
+            val ids = res.candidates.map { it.topMatches.first().cardId }
+            val counts = res.candidates.map { ocr.recognizeCount(argb, w, h, it.badge).first }
+            println("session2 frame_0021: ids=$ids counts=$counts")
+            assertEquals(ScanLayout.BINDER, res.layout)
+            val marillIdx = ids.indexOfFirst { it.startsWith("C1-") && res.candidates[ids.indexOf(it)].topMatches.first().name == "Marill" }
+            assertTrue("Expected Marill in frame_0021, got $ids", marillIdx >= 0)
+            assertEquals(3, counts[marillIdx])
+            assertTrue("Toxel must not appear in frame_0021: $ids", ids.none { it == "B4b-301" })
+        }
+
+        // Brand-new 0 -> 1 Wonder Pick result: Mega Eelektross ex
+        val f28 = File(session2, "frame_0028.jpg")
+        if (f28.exists()) {
+            val (argb, w, h) = loadImageArgb(f28)
+            val res = BadgeScanner.scanFrame(argb, w, h, catalog)
+            val ids = res.candidates.map { it.topMatches.first().cardId }
+            val counts = res.candidates.map { ocr.recognizeCount(argb, w, h, it.badge).first }
+            println("session2 frame_0028: layout=${res.layout} ids=$ids counts=$counts")
+            assertEquals(ScanLayout.WONDER_RESULT, res.layout)
+            assertEquals(listOf("C2-103"), ids)
+            assertEquals(listOf(1), counts)
+        }
+    }
+
+    @Test
+    fun deluxe10PackOpeningResultsFoilDiscrimination() {
+        val catalog = loadCatalog()
+        val scratchDir = File("/Users/abhin/.gemini/antigravity/brain/dc24560f-a8e0-4a7b-8de0-0c366eab9400/scratch")
+        val f08 = File(scratchDir, "deluxe_0208.png")
+        val f16 = File(scratchDir, "deluxe_0216.png")
+        assumeTrue("Deluxe frames not present", f08.exists() && f16.exists())
+        val ocr = DigitRecognizer()
+
+        run {
+            val (argb, w, h) = loadImageArgb(f08)
+            val res = BadgeScanner.scanFrame(argb, w, h, catalog)
+            val ids = res.candidates.map { it.topMatches.first().cardId }
+            val counts = res.candidates.map { ocr.recognizeCount(argb, w, h, it.badge).first }
+            println("deluxe_0208: layout=${res.layout} cardW=${res.cardWidth} ids=$ids counts=$counts")
+            assertEquals(ScanLayout.PACK, res.layout)
+            assertEquals(listOf("B1-33", "B4b-339", "B2-86", "B3-37", "B3b-68", "B1-120"), ids)
+            assertEquals(listOf(9, 1, 7, 2, 16, 4), counts)
+        }
+
+        run {
+            val (argb, w, h) = loadImageArgb(f16)
+            val res = BadgeScanner.scanFrame(argb, w, h, catalog)
+            val ids = res.candidates.map { it.topMatches.first().cardId }
+            val counts = res.candidates.map { ocr.recognizeCount(argb, w, h, it.badge).first }
+            println("deluxe_0216: layout=${res.layout} cardW=${res.cardWidth} ids=$ids counts=$counts")
+            assertEquals(ScanLayout.PACK, res.layout)
+            assertEquals(listOf("B3-79", "B4-103", "B4b-272", "B2b-54", "B3b-64", "B4-35"), ids)
+            assertEquals(listOf(7, 5, 1, 5, 15, 3), counts)
+        }
+    }
+
+    @Test
     fun hasherMatchesPythonPoCSelfTestOnCardCrop() {
         val catalog = loadCatalog()
         val scratchDir = File("/Users/abhin/.gemini/antigravity/brain/dc24560f-a8e0-4a7b-8de0-0c366eab9400/scratch")

@@ -206,7 +206,9 @@ object BadgeScanner {
         }
 
         // Separable morphological close (dilate then erode) across white digit glyphs inside badges.
-        val rx = max(4, ((17.0 * scale).roundToInt() / 2))
+        // Keep rx strictly narrower than the 13px inter-card gutter so adjacent dark card corners
+        // (e.g. Mew ex next to Marill in frame_0021) can never bridge into the badge box.
+        val rx = max(3, ((11.0 * scale).roundToInt() / 2))
         val ry = max(1, ((7.0 * scale).roundToInt() / 2))
         val closed = morphCloseRect(rawMask, width, roiH, rx, ry)
 
@@ -214,10 +216,11 @@ object BadgeScanner {
         val visited = BooleanArray(width * roiH)
         val queue = IntArray(width * roiH / 4 + 1024)
         val minW = (95.0 * scale).roundToInt()
-        val maxW = (175.0 * scale).roundToInt()
+        val maxW = (195.0 * scale).roundToInt()
+        val maxTrimW = (152.0 * scale).roundToInt()
         val minH = (34.0 * scale).roundToInt()
-        val maxH = (65.0 * scale).roundToInt()
-        val minArea = (3200.0 * scale * scale).roundToInt()
+        val maxH = (70.0 * scale).roundToInt()
+        val minArea = (3000.0 * scale * scale).roundToInt()
         val badgeH = (BADGE_H_REF * scale).roundToInt()
 
         val badges = ArrayList<DetectedBadge>()
@@ -278,18 +281,39 @@ object BadgeScanner {
             val bw = maxX - minX + 1
             val bh = maxY - minY + 1
             if (bw in minW..maxW && bh in minH..maxH && area >= minArea) {
+                // Trim any dark card-border bleed on left/right edges using flat slate coverage
+                // inside the clamped bottom badge band [trimY1..maxY] (ignores card art/sparkles touching top).
+                val trimY1 = max(minY, maxY - badgeH + 1)
+                val tbh = maxY - trimY1 + 1
+                var trimX1 = minX
+                var trimX2 = maxX
+                fun isSlateCol(x: Int): Boolean {
+                    var hit = 0
+                    for (yy in trimY1..maxY) {
+                        if (rawMask[yy * width + x]) hit++
+                    }
+                    return hit.toFloat() / tbh.toFloat() >= 0.45f
+                }
+                while (trimX1 < trimX2 && !isSlateCol(trimX1)) trimX1++
+                while (trimX2 > trimX1 && !isSlateCol(trimX2)) trimX2--
+                if (trimX2 - trimX1 + 1 > maxTrimW) {
+                    trimX2 = trimX1 + maxTrimW - 1
+                }
+                val tw = trimX2 - trimX1 + 1
+                if (tw < minW) continue
+
                 var slateCount = 0
-                val boxArea = bw * bh
-                for (yy in minY..maxY) {
+                val boxArea = tw * tbh
+                for (yy in trimY1..maxY) {
                     val off = yy * width
-                    for (xx in minX..maxX) {
+                    for (xx in trimX1..trimX2) {
                         if (rawMask[off + xx]) slateCount++
                     }
                 }
                 if (slateCount.toFloat() / boxArea.toFloat() >= 0.55f) {
                     val y2 = maxY + 1 + safeTop
                     val y1 = max(safeTop, y2 - badgeH)
-                    badges.add(DetectedBadge(minX, y1, maxX + 1, y2, area))
+                    badges.add(DetectedBadge(trimX1, y1, trimX2 + 1, y2, area))
                 }
             }
         }
@@ -319,7 +343,7 @@ object BadgeScanner {
         val normW = medW / scale
         return when {
             normW >= 305.0 -> (318.0 * scale).roundToInt() to ScanLayout.BINDER
-            normW >= 283.0 -> (292.0 * scale).roundToInt() to ScanLayout.PACK
+            normW >= 283.0 -> (295.0 * scale).roundToInt() to ScanLayout.PACK
             normW >= 269.0 -> (278.0 * scale).roundToInt() to ScanLayout.WONDER_RESULT
             else -> (262.0 * scale).roundToInt() to ScanLayout.WONDER_FEED
         }
