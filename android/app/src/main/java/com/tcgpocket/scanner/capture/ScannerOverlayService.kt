@@ -82,6 +82,9 @@ class ScannerOverlayService : Service() {
     @Volatile
     private var overlayBounds: IntArray? = null
 
+    @Volatile
+    private var isAutoHidden = false
+
     private var captureW = 0
     private var captureH = 0
     private var captureDpi = 0
@@ -92,6 +95,7 @@ class ScannerOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         digitRecognizer = DigitRecognizer()
         createNotificationChannel()
@@ -153,6 +157,10 @@ class ScannerOverlayService : Service() {
                 override fun onStop() {
                     mainHandler.post { stopSelf() }
                 }
+
+                override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+                    applyAutoHidden(!isVisible)
+                }
             },
             mainHandler,
         )
@@ -203,9 +211,9 @@ class ScannerOverlayService : Service() {
                 val curState = app.syncEngine.state.value
                 val cat = catalog
 
-                if (cat == null || curState.isScanningPaused) {
-                    if (curState.isScanningPaused) wasPaused = true
-                    delay(SAMPLE_INTERVAL_MS)
+                if (cat == null || curState.isScanningPaused || isAutoHidden) {
+                    if (curState.isScanningPaused || isAutoHidden) wasPaused = true
+                    delay(if (isAutoHidden) 250L else SAMPLE_INTERVAL_MS)
                     continue
                 }
                 if (wasPaused || curState.activeProfileLabel != lastProfile) {
@@ -535,12 +543,30 @@ class ScannerOverlayService : Service() {
         attachDragOrClick(pill)
         attachDragOrClick(pBtn) { openMainApp() } // read-only: opens main app, never swaps profile
         attachDragOrClick(runBtn) { app.syncEngine.togglePaused() }
-        attachDragOrClick(closeBtn) { stopSelf() }
+        attachDragOrClick(closeBtn) {
+            PtcgpWatcherService.markDismissedForVisit()
+            stopSelf()
+        }
 
         pill.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refreshOverlayBounds() }
         wm.addView(pill, params)
         overlayRoot = pill
+        pill.visibility = if (isAutoHidden) View.GONE else View.VISIBLE
         pill.post { refreshOverlayBounds() }
+    }
+
+    private fun applyAutoHidden(hidden: Boolean) {
+        if (isAutoHidden == hidden) return
+        isAutoHidden = hidden
+        mainHandler.post {
+            val root = overlayRoot ?: return@post
+            root.visibility = if (hidden) View.GONE else View.VISIBLE
+            if (hidden) {
+                overlayBounds = null
+            } else {
+                root.post { refreshOverlayBounds() }
+            }
+        }
     }
 
     private fun removeOverlay() {
@@ -598,6 +624,7 @@ class ScannerOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) activeInstance = null
         app.syncEngine.setOverlayRunning(false)
         stopProjection()
         removeOverlay()
@@ -617,5 +644,18 @@ class ScannerOverlayService : Service() {
         private const val SAMPLE_INTERVAL_MS = 80L
         private const val MOTION_MAD_THRESHOLD = 7f
         private const val STATIONARY_MAD_THRESHOLD = 4.5f
+
+        @Volatile
+        private var activeInstance: ScannerOverlayService? = null
+
+        fun isRunning(): Boolean = activeInstance?.mediaProjection != null
+
+        fun setAutoHidden(hidden: Boolean) {
+            activeInstance?.applyAutoHidden(hidden)
+        }
+
+        fun requestStop() {
+            activeInstance?.let { svc -> svc.mainHandler.post { svc.stopSelf() } }
+        }
     }
 }

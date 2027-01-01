@@ -60,6 +60,10 @@ class SessionStore(context: Context) {
         get() = prefs.getInt(KEY_OVERLAY_Y, Int.MIN_VALUE)
         set(value) = prefs.edit().putInt(KEY_OVERLAY_Y, value).apply()
 
+    var autoWatchPtcgp: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_WATCH_PTCGP, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_WATCH_PTCGP, value).apply()
+
     fun getAuthSession(): AuthSession? {
         val rawAccess = prefs.getString(KEY_ACCESS_TOKEN, null) ?: return null
         val rawRefresh = prefs.getString(KEY_REFRESH_TOKEN, null) ?: return null
@@ -117,5 +121,6 @@ class SessionStore(context: Context) {
         private const val KEY_CATALOG_LAST_REFRESH_MS = "catalog_last_refresh_ms"
         private const val KEY_OVERLAY_X = "overlay_x"
         private const val KEY_OVERLAY_Y = "overlay_y"
+        private const val KEY_AUTO_WATCH_PTCGP = "auto_watch_ptcgp"
     }
 }

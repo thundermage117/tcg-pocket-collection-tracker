@@ -54,9 +54,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -66,6 +69,9 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.tcgpocket.scanner.capture.PtcgpWatcherService
 import com.tcgpocket.scanner.capture.ScannerOverlayService
 import com.tcgpocket.scanner.data.DebugCaptureMode
 import com.tcgpocket.scanner.data.SessionStore
@@ -152,6 +159,19 @@ private fun ScannerControlScreen(
     var debugMode by remember { mutableStateOf(app.sessionStore.debugMode) }
     var debugBytes by remember { mutableLongStateOf(app.debugRecorder.totalBytes()) }
     var catalogMessage by remember { mutableStateOf<String?>(null) }
+
+    var autoWatchEnabled by remember { mutableStateOf(app.sessionStore.autoWatchPtcgp) }
+    var watcherPermGranted by remember { mutableStateOf(PtcgpWatcherService.isEnabledInSettings(context)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                watcherPermGranted = PtcgpWatcherService.isEnabledInSettings(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
 
     LaunchedEffect(Unit) {
         val cat = app.getCatalog()
@@ -594,6 +614,73 @@ private fun ScannerControlScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+
+                    HorizontalDivider(color = ScannerColors.BorderSubtle)
+
+                    // Auto-open with PTCGP row
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    "Auto-open with PTCGP",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ScannerColors.TextPrimary,
+                                )
+                                Text(
+                                    when {
+                                        !watcherPermGranted -> "Auto-prompt on open · auto-hide & stop on exit"
+                                        autoWatchEnabled -> "Active · prompts on open, stops 15s after exit"
+                                        else -> "Paused · use Start Scanner manually"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ScannerColors.TextSecondary,
+                                )
+                            }
+                            if (watcherPermGranted) {
+                                Switch(
+                                    checked = autoWatchEnabled,
+                                    onCheckedChange = {
+                                        autoWatchEnabled = it
+                                        app.sessionStore.autoWatchPtcgp = it
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = activePalette.primary,
+                                    ),
+                                )
+                            } else {
+                                OutlinedButton(
+                                    onClick = {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, activePalette.bright.copy(alpha = 0.7f)),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Text(
+                                        "Enable",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = activePalette.bright,
+                                    )
+                                }
+                            }
+                        }
+                        if (!watcherPermGranted) {
+                            Text(
+                                "If greyed out: App Info → ⋮ → Allow restricted settings",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ScannerColors.TextSecondary.copy(alpha = 0.75f),
+                            )
                         }
                     }
 
