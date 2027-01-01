@@ -63,7 +63,7 @@ class PtcgpWatchController {
     companion object {
         const val PTCGP_PACKAGE = "jp.pokemon.pokemontcgp"
         const val SCANNER_PACKAGE = "com.tcgpocket.scanner"
-        const val AUTO_STOP_DELAY_MS = 15_000L
+        const val AUTO_STOP_DELAY_MS = 3_000L
         const val DISMISS_RESET_DELAY_MS = 500L
 
         val IGNORED_TRANSIENT_PACKAGES = setOf(
