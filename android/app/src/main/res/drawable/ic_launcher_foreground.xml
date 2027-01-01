@@ -5,72 +5,37 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- All elements stay cleanly inside the 66x66dp adaptive safe zone (x:21..87, y:21..87) -->
+    <!-- Minimalist 3-element icon inside the 66x66dp adaptive safe zone -->
 
-    <!-- Soft card shadow -->
+    <!-- 1. Clean rounded TCG card silhouette -->
     <path
-        android:fillColor="#4D000000"
-        android:pathData="M39,28 L71,28 A4,4 0 0,1 75,32 L75,78 A4,4 0 0,1 71,82 L39,82 A4,4 0 0,1 35,78 L35,32 A4,4 0 0,1 39,28 Z" />
-
-    <!-- Stylized TCG card body -->
-    <path
-        android:fillColor="#1E293B"
-        android:strokeColor="#60A5FA"
-        android:strokeWidth="2.2"
-        android:pathData="M38,26 L70,26 A4,4 0 0,1 74,30 L74,76 A4,4 0 0,1 70,80 L38,80 A4,4 0 0,1 34,76 L34,30 A4,4 0 0,1 38,26 Z" />
-
-    <!-- Inner art window -->
-    <path
-        android:fillColor="#0F172A"
-        android:pathData="M39,31 L69,31 A2,2 0 0,1 71,33 L71,56 A2,2 0 0,1 69,58 L39,58 A2,2 0 0,1 37,56 L37,33 A2,2 0 0,1 39,31 Z" />
-
-    <!-- Pokeball-inspired emblem inside art window -->
-    <path
-        android:fillColor="#2563EB"
-        android:pathData="M54,35 A9.5,9.5 0 0,1 63.5,44.5 L44.5,44.5 A9.5,9.5 0 0,1 54,35 Z" />
-    <path
-        android:fillColor="#E2E8F0"
-        android:pathData="M44.5,44.5 L63.5,44.5 A9.5,9.5 0 0,1 54,54 A9.5,9.5 0 0,1 44.5,44.5 Z" />
-    <path
-        android:fillColor="#0F172A"
-        android:pathData="M43.5,43.3 L64.5,43.3 L64.5,45.7 L43.5,45.7 Z" />
-    <path
-        android:fillColor="#0F172A"
-        android:pathData="M54,44.5 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
-    <path
-        android:fillColor="#F8FAFC"
-        android:pathData="M54,44.5 m-2.1,0 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0" />
-
-    <!-- Card text lines -->
-    <path
-        android:fillColor="#475569"
-        android:pathData="M39,62.5 L65,62.5 A1,1 0 0,1 65,64.8 L39,64.8 A1,1 0 0,1 39,62.5 Z" />
-    <path
-        android:fillColor="#334155"
-        android:pathData="M39,67.5 L59,67.5 A1,1 0 0,1 59,69.6 L39,69.6 A1,1 0 0,1 39,67.5 Z" />
-
-    <!-- Emerald bottom-left count badge pill -->
-    <path
-        android:fillColor="#22C55E"
-        android:pathData="M38.5,72.5 L51.5,72.5 A2.5,2.5 0 0,1 51.5,77.5 L38.5,77.5 A2.5,2.5 0 0,1 38.5,72.5 Z" />
-    <path
-        android:fillColor="#052E16"
-        android:pathData="M42.2,74.1 L47.8,74.1 L47.8,75.9 L42.2,75.9 Z" />
-
-    <!-- Viewfinder corner brackets -->
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#38BDF8"
+        android:fillColor="#FF262626"
+        android:strokeColor="#FFEBEBEB"
         android:strokeWidth="2.6"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M28,33 L28,26 A2,2 0 0,1 30,24 L37,24 M71,24 L78,24 A2,2 0 0,1 80,26 L80,33 M28,73 L28,80 A2,2 0 0,0 30,82 L37,82 M71,82 L78,82 A2,2 0 0,0 80,80 L80,73" />
+        android:pathData="M39,28 L69,28 A5,5 0 0,1 74,33 L74,75 A5,5 0 0,1 69,80 L39,80 A5,5 0 0,1 34,75 L34,33 A5,5 0 0,1 39,28 Z" />
 
-    <!-- Glowing cyan horizontal scan beam -->
+    <!-- 2. Flat Pokeball emblem matching the hosted web app's favicon -->
     <path
-        android:fillColor="#3338BDF8"
-        android:pathData="M25,52 L83,52 L83,59.5 L25,59.5 Z" />
+        android:fillColor="#FFEF4444"
+        android:pathData="M54,40 A11.5,11.5 0 0,1 65.5,51.5 L42.5,51.5 A11.5,11.5 0 0,1 54,40 Z" />
     <path
-        android:fillColor="#FF38BDF8"
-        android:pathData="M26,54.6 L82,54.6 A1.3,1.3 0 0,1 82,57.2 L26,57.2 A1.3,1.3 0 0,1 26,54.6 Z" />
+        android:fillColor="#FFF5F5F5"
+        android:pathData="M42.5,51.5 L65.5,51.5 A11.5,11.5 0 0,1 54,63 A11.5,11.5 0 0,1 42.5,51.5 Z" />
+    <path
+        android:fillColor="#FF181818"
+        android:pathData="M41.5,50.1 L66.5,50.1 L66.5,52.9 L41.5,52.9 Z" />
+    <path
+        android:fillColor="#FF181818"
+        android:pathData="M54,51.5 m-4.6,0 a4.6,4.6 0 1,0 9.2,0 a4.6,4.6 0 1,0 -9.2,0" />
+    <path
+        android:fillColor="#FFF5F5F5"
+        android:pathData="M54,51.5 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" />
+
+    <!-- 3. Single crisp horizontal scan line -->
+    <path
+        android:fillColor="#40FFFFFF"
+        android:pathData="M27,67.2 L81,67.2 L81,72.6 L27,72.6 Z" />
+    <path
+        android:fillColor="#FFFAFAFA"
+        android:pathData="M28,68.6 L80,68.6 A1.3,1.3 0 0,1 80,71.2 L28,71.2 A1.3,1.3 0 0,1 28,68.6 Z" />
 </vector>

@@ -316,15 +316,16 @@ class ScannerOverlayService : Service() {
                 mainHandler.post {
                     val isAlt = st.activeProfileLabel == "Alt"
                     profileBtn?.text = if (isAlt) "A" else "M"
+                    profileBtn?.setTextColor(Color.parseColor(if (isAlt) "#171717" else "#FFFFFF"))
                     profileBtn?.background = circleBg(
-                        fillHex = if (isAlt) "#7C3AED" else "#2563EB",
-                        strokeHex = if (isAlt) "#C084FC" else "#60A5FA",
+                        fillHex = if (isAlt) "#F59E0B" else "#404040",
+                        strokeHex = if (isAlt) "#FDE68A" else "#737373",
                         strokeDp = 1f,
                     )
 
-                    val baseFill = if (isAlt) "#EB1B1130" else "#EB0F172A"
-                    val baseBorder = if (isAlt) "#88A855F7" else "#663B82F6"
-                    val scanBorder = if (isAlt) "#A855F7" else "#38BDF8"
+                    val baseFill = if (isAlt) "#EB261C0A" else "#EB1C1C1C"
+                    val baseBorder = if (isAlt) "#B3F59E0B" else "#55737373"
+                    val scanBorder = if (isAlt) "#FBBF24" else "#D4D4D4"
 
                     when {
                         st.isScanningPaused -> {
@@ -436,8 +437,8 @@ class ScannerOverlayService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = pillBg(
-                if (isAlt) "#EB1B1130" else "#EB0F172A",
-                if (isAlt) "#88A855F7" else "#663B82F6",
+                if (isAlt) "#EB261C0A" else "#EB1C1C1C",
+                if (isAlt) "#B3F59E0B" else "#55737373",
             )
             setPadding(dp(6), dp(4), dp(6), dp(4))
             elevation = dp(8).toFloat()
@@ -448,16 +449,16 @@ class ScannerOverlayService : Service() {
         }
         pillView = pill
 
-        // Left: read-only circular profile avatar (M = Blue, A = Purple)
+        // Left: read-only circular profile avatar (M = Neutral charcoal, A = Amber)
         val pBtn = TextView(this).apply {
             text = if (isAlt) "A" else "M"
             textSize = 12f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor(if (isAlt) "#171717" else "#FFFFFF"))
             gravity = Gravity.CENTER
             background = circleBg(
-                fillHex = if (isAlt) "#7C3AED" else "#2563EB",
-                strokeHex = if (isAlt) "#C084FC" else "#60A5FA",
+                fillHex = if (isAlt) "#F59E0B" else "#404040",
+                strokeHex = if (isAlt) "#FDE68A" else "#737373",
                 strokeDp = 1f,
             )
             layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { rightMargin = dp(6) }
