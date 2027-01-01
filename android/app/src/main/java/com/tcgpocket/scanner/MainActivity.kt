@@ -734,7 +734,7 @@ private fun ScannerControlScreen(
                                                 shape = RoundedCornerShape(6.dp),
                                                 color = Color(0xCC0B1120),
                                                 modifier = Modifier
-                                                    .align(Alignment.BottomStart)
+                                                    .align(Alignment.BottomEnd)
                                                     .padding(4.dp),
                                             ) {
                                                 Text(

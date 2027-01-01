@@ -51,6 +51,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.nio.ByteOrder
 import kotlin.math.abs
 
 /**
@@ -84,6 +85,8 @@ class ScannerOverlayService : Service() {
     private var captureW = 0
     private var captureH = 0
     private var captureDpi = 0
+    private var reusableArgb: IntArray? = null
+    private var reusableRowBytes: ByteArray? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -183,6 +186,8 @@ class ScannerOverlayService : Service() {
         imageReader = null
         mediaProjection?.stop()
         mediaProjection = null
+        reusableArgb = null
+        reusableRowBytes = null
     }
 
     private fun startCaptureLoop() {
@@ -248,10 +253,11 @@ class ScannerOverlayService : Service() {
                                 elapsedMs = frameResult.elapsedMs,
                                 recognized = recognized,
                             )
-                            if (confirmed) {
+                            if (confirmed && !frameResult.hasUnloadedPlaceholders) {
                                 pageDone = true
                                 app.syncEngine.setScanPhase(PillScanPhase.PAGE_DONE)
                             } else {
+                                pageDone = false
                                 app.syncEngine.setScanPhase(PillScanPhase.SCANNING)
                             }
                         }
@@ -264,7 +270,10 @@ class ScannerOverlayService : Service() {
         }
     }
 
-    /** Copies the latest ImageReader frame respecting `rowStride` and `pixelStride` padding. */
+    /**
+     * Copies the latest ImageReader frame into a reusable IntArray (zero per-frame GC churn).
+     * Uses a fast `IntBuffer` R<->B swap path when row stride is tightly packed.
+     */
     private fun acquireLatestArgb(): IntArray? {
         val reader = imageReader ?: return null
         val image = try {
@@ -280,21 +289,35 @@ class ScannerOverlayService : Service() {
             val rowStride = plane.rowStride
             val w = image.width
             val h = image.height
-            val rowBytes = ByteArray(rowStride)
-            val out = IntArray(w * h)
+            val totalPx = w * h
+            val out = reusableArgb?.takeIf { it.size == totalPx } ?: IntArray(totalPx).also { reusableArgb = it }
             buffer.rewind()
-            for (y in 0 until h) {
-                val readLen = minOf(rowStride, buffer.remaining())
-                if (readLen <= 0) break
-                buffer.get(rowBytes, 0, readLen)
-                val dstOff = y * w
-                var bytePos = 0
-                for (x in 0 until w) {
-                    val r = rowBytes[bytePos].toInt() and 0xFF
-                    val g = rowBytes[bytePos + 1].toInt() and 0xFF
-                    val b = rowBytes[bytePos + 2].toInt() and 0xFF
-                    out[dstOff + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
-                    bytePos += pixelStride
+
+            if (pixelStride == 4 && rowStride == w * 4) {
+                buffer.order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(out, 0, totalPx)
+                for (i in 0 until totalPx) {
+                    val px = out[i]
+                    out[i] = (px and 0xFF00FF00.toInt()) or
+                        ((px and 0xFF) shl 16) or
+                        ((px ushr 16) and 0xFF) or
+                        0xFF000000.toInt()
+                }
+            } else {
+                val rowBytes = reusableRowBytes?.takeIf { it.size >= rowStride }
+                    ?: ByteArray(rowStride).also { reusableRowBytes = it }
+                for (y in 0 until h) {
+                    val readLen = minOf(rowStride, buffer.remaining())
+                    if (readLen <= 0) break
+                    buffer.get(rowBytes, 0, readLen)
+                    val dstOff = y * w
+                    var bytePos = 0
+                    for (x in 0 until w) {
+                        val r = rowBytes[bytePos].toInt() and 0xFF
+                        val g = rowBytes[bytePos + 1].toInt() and 0xFF
+                        val b = rowBytes[bytePos + 2].toInt() and 0xFF
+                        out[dstOff + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                        bytePos += pixelStride
+                    }
                 }
             }
             out
@@ -591,7 +614,7 @@ class ScannerOverlayService : Service() {
         const val ACTION_STOP = "com.tcgpocket.scanner.STOP"
         private const val CHANNEL_ID = "scanner_overlay"
         private const val NOTIF_ID = 42
-        private const val SAMPLE_INTERVAL_MS = 120L
+        private const val SAMPLE_INTERVAL_MS = 80L
         private const val MOTION_MAD_THRESHOLD = 7f
         private const val STATIONARY_MAD_THRESHOLD = 4.5f
     }

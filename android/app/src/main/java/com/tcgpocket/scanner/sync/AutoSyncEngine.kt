@@ -205,6 +205,8 @@ class AutoSyncEngine(
                 action = "skipped_sort_btn"
             } else if (cand.occludedUi && layout == ScanLayout.BINDER && top.margin < AMBIGUOUS_MARGIN_THRESHOLD) {
                 action = "skipped_ui_occluded"
+            } else if (top.similarity < MIN_AMBIGUOUS_SIMILARITY) {
+                action = "low_sim_ignored"
             } else if (top.margin < AMBIGUOUS_MARGIN_THRESHOLD) {
                 flagged = true
                 action = "queued_ambiguous"
@@ -445,6 +447,7 @@ class AutoSyncEngine(
     companion object {
         const val AUTO_SAVE_MARGIN_THRESHOLD = 0.04f
         const val AMBIGUOUS_MARGIN_THRESHOLD = 0.04f
+        const val MIN_AMBIGUOUS_SIMILARITY = 0.70f
         const val HIGH_CONF_DIGIT_SCORE = 0.88f
         const val HIGH_CONF_DIGIT_MARGIN = 0.20f
     }
