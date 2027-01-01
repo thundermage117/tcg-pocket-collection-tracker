@@ -45,9 +45,43 @@ function preloadJsonAssets(): Plugin {
   }
 }
 
+function emitScannerCardsIndex(): Plugin {
+  return {
+    name: 'emit-scanner-cards-index',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      const cardsAsset = Object.values(bundle).find(
+        (output): output is Rolldown.OutputAsset => output.type === 'asset' && output.originalFileNames.some((name) => name.endsWith('assets/cards.json')),
+      )
+      if (!cardsAsset) {
+        return
+      }
+      const parsed = JSON.parse(cardsAsset.source.toString()) as Array<Record<string, unknown>>
+      const slim = parsed.map((c) => ({
+        internal_id: c.internal_id,
+        card_id: c.card_id,
+        name: c.name,
+        expansion: c.expansion,
+        rarity: c.rarity,
+        foil: Boolean(c.foil),
+        image: typeof c.image === 'string' ? c.image : '',
+      }))
+      this.emitFile({ type: 'asset', fileName: 'cards_index.json', source: JSON.stringify(slim) })
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), babel({ presets: [reactCompilerPreset()] }), tailwindcss(), stripComments({ type: 'none' }), mkcert(), preloadJsonAssets()],
+  plugins: [
+    react(),
+    babel({ presets: [reactCompilerPreset()] }),
+    tailwindcss(),
+    stripComments({ type: 'none' }),
+    mkcert(),
+    preloadJsonAssets(),
+    emitScannerCardsIndex(),
+  ],
 
   resolve: {
     alias: {

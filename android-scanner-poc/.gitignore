@@ -1,0 +1,8 @@
+out/
+frames_*/
+*.mp4
+*.png
+*.jpg
+*.jpeg
+__pycache__/
+*.pyc
