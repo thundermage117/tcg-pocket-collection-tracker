@@ -17,7 +17,7 @@ class PtcgpWatchControllerTest {
         )
         ctrl.markDismissedForCurrentVisit()
 
-        // Same visit or quick bounce (<3s) should not re-prompt.
+        // Same visit or quick bounce (<500ms) should not re-prompt.
         assertEquals(
             PtcgpWatchAction.NONE,
             ctrl.onWindowPackageChanged(ptcgp, nowMs = 2_000L, isOverlayRunning = false, autoWatchEnabled = true, canPrompt = true),
@@ -28,14 +28,14 @@ class PtcgpWatchControllerTest {
         )
         assertEquals(
             PtcgpWatchAction.NONE,
-            ctrl.onWindowPackageChanged(ptcgp, nowMs = 4_500L, isOverlayRunning = false, autoWatchEnabled = true, canPrompt = true),
+            ctrl.onWindowPackageChanged(ptcgp, nowMs = 3_200L, isOverlayRunning = false, autoWatchEnabled = true, canPrompt = true),
         )
 
-        // Leaving for >=3s resets dismissal so the next real open prompts again.
-        ctrl.onWindowPackageChanged(launcher, nowMs = 5_000L, isOverlayRunning = false, autoWatchEnabled = true, canPrompt = true)
+        // Leaving for >=500ms resets dismissal so the next real open prompts again.
+        ctrl.onWindowPackageChanged(launcher, nowMs = 4_000L, isOverlayRunning = false, autoWatchEnabled = true, canPrompt = true)
         assertEquals(
             PtcgpWatchAction.PROMPT_START,
-            ctrl.onWindowPackageChanged(ptcgp, nowMs = 8_500L, isOverlayRunning = false, autoWatchEnabled = true, canPrompt = true),
+            ctrl.onWindowPackageChanged(ptcgp, nowMs = 4_600L, isOverlayRunning = false, autoWatchEnabled = true, canPrompt = true),
         )
     }
 

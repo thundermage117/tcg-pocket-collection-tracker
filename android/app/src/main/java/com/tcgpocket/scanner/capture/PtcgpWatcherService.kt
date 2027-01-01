@@ -8,42 +8,105 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import com.tcgpocket.scanner.ScannerApp
 
 /**
- * Minimal, least-privilege AccessibilityService (`canRetrieveWindowContent=false`) that watches
- * only `TYPE_WINDOW_STATE_CHANGED` package names so the scanner auto-prompts when PTCGP opens,
- * auto-hides immediately when leaving, and auto-stops 15 s later.
+ * Minimal AccessibilityService that watches `TYPE_WINDOW_STATE_CHANGED` and `TYPE_WINDOWS_CHANGED`
+ * (using interactive window root package names only — never reading text or child views) so Unity
+ * apps like PTCGP are detected reliably on every launch.
  */
 class PtcgpWatcherService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val autoStopRunnable = Runnable {
         if (ScannerOverlayService.isRunning()) {
+            Log.d(TAG, "auto-stopping overlay after exit timeout")
             ScannerOverlayService.requestStop()
+        }
+    }
+    private val recheckRunnable = Runnable {
+        val pkg = resolveActiveAppPackage(null)
+        if (pkg != null) {
+            handleResolvedPackage(pkg)
         }
     }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         activeService = this
+        Log.d(TAG, "watcher connected")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val pkg = event.packageName?.toString() ?: return
+        if (event == null) return
+        val type = event.eventType
+        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && type != AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            return
+        }
+
+        val pkg = resolveActiveAppPackage(event)
+        if (pkg == null) {
+            if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+                mainHandler.removeCallbacks(recheckRunnable)
+                mainHandler.postDelayed(recheckRunnable, UNITY_RECHECK_DELAY_MS)
+            }
+            return
+        }
+        mainHandler.removeCallbacks(recheckRunnable)
+        handleResolvedPackage(pkg)
+    }
+
+    private fun resolveActiveAppPackage(event: AccessibilityEvent?): String? {
+        // Primary: WindowManager's interactive application windows (reliable for Unity SurfaceView games).
+        val appWindows = runCatching {
+            windows?.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        }.getOrNull()
+
+        if (!appWindows.isNullOrEmpty()) {
+            val focused = appWindows.filter { it.isFocused || it.isActive }.maxByOrNull { it.layer }
+                ?: appWindows.maxByOrNull { it.layer }
+            val winPkg = runCatching { focused?.root?.packageName?.toString() }.getOrNull()
+            if (!winPkg.isNullOrBlank() && winPkg !in PtcgpWatchController.IGNORED_TRANSIENT_PACKAGES) {
+                return winPkg
+            }
+        }
+
+        // Fallback: event packageName on window state changes.
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val evPkg = event.packageName?.toString()
+            if (!evPkg.isNullOrBlank() && evPkg !in PtcgpWatchController.IGNORED_TRANSIENT_PACKAGES) {
+                return evPkg
+            }
+        }
+        return null
+    }
+
+    private fun handleResolvedPackage(pkg: String) {
         val app = application as ScannerApp
+        val nowMs = SystemClock.elapsedRealtime()
+        val overlayRunning = ScannerOverlayService.isRunning()
         val canPrompt = (app.sessionStore.getAuthSession() != null) &&
             Settings.canDrawOverlays(this) &&
-            !AutoStartCaptureActivity.isPromptActive
+            !AutoStartCaptureActivity.isPromptInFlight(nowMs)
 
         val action = controller.onWindowPackageChanged(
             pkg = pkg,
-            nowMs = SystemClock.elapsedRealtime(),
-            isOverlayRunning = ScannerOverlayService.isRunning(),
+            nowMs = nowMs,
+            isOverlayRunning = overlayRunning,
             autoWatchEnabled = app.sessionStore.autoWatchPtcgp,
             canPrompt = canPrompt,
         )
+
+        if (action != PtcgpWatchAction.NONE) {
+            val label = when (pkg) {
+                PtcgpWatchController.PTCGP_PACKAGE -> "PTCGP"
+                PtcgpWatchController.SCANNER_PACKAGE -> "SCANNER"
+                else -> "OTHER"
+            }
+            Log.d(TAG, "pkg=$label running=$overlayRunning canPrompt=$canPrompt -> $action")
+        }
 
         when (action) {
             PtcgpWatchAction.NONE -> Unit
@@ -65,21 +128,26 @@ class PtcgpWatcherService : AccessibilityService() {
                 val promptIntent = Intent(this, AutoStartCaptureActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
                 runCatching { startActivity(promptIntent) }
+                    .onFailure { Log.d(TAG, "startActivity failed: ${it.message}") }
             }
         }
     }
 
     override fun onInterrupt() {
         mainHandler.removeCallbacks(autoStopRunnable)
+        mainHandler.removeCallbacks(recheckRunnable)
     }
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(autoStopRunnable)
+        mainHandler.removeCallbacks(recheckRunnable)
         if (activeService === this) activeService = null
         super.onDestroy()
     }
 
     companion object {
+        private const val TAG = "PtcgpWatcher"
+        private const val UNITY_RECHECK_DELAY_MS = 350L
         private val controller = PtcgpWatchController()
 
         @Volatile

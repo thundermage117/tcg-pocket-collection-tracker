@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="ptcgp_watcher_description">Detects when Pokémon TCG Pocket opens or closes so the floating scanner can auto-prompt, auto-hide, and auto-stop. Does not read screen text or inputs.</string>
+    <string name="ptcgp_watcher_description">Checks the active app window package name so the floating scanner can auto-prompt when Pokémon TCG Pocket opens and auto-hide/stop when you leave.</string>
 </resources>
