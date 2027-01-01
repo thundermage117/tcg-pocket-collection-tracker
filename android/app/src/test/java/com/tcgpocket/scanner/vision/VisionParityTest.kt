@@ -164,10 +164,10 @@ class VisionParityTest {
             val counts = res.candidates.map { ocr.recognizeCount(argb, w, h, it.badge).first }
             println("phone frame_0005: ids=$ids counts=$counts")
             assertEquals(
-                listOf("C2-14", "C2-15", "C2-16", "C2-17", "C2-18", "C2-19", "C2-20", "C2-21"),
+                listOf("C2-14", "C2-15", "C2-16", "C2-17", "C2-18", "C2-19", "C2-20", "C2-21", "C2-22", "C2-23"),
                 ids,
             )
-            assertEquals(listOf(1, 5, 7, 8, 9, 4, 8, 2), counts)
+            assertEquals(listOf(1, 5, 7, 8, 9, 4, 8, 2, 5, 5), counts)
         }
 
         // frame_0021.jpg: simulated floating pill over Dreepy (top-left) skips it cleanly; rest 100% exact
@@ -370,7 +370,7 @@ class VisionParityTest {
         }
 
         val r03 = byId(f03)
-        assertEquals(true, r03["B4-56"]?.occludedUi) // Tynamo
+        assertEquals(null, r03["B4-56"]) // Tynamo (headless under expanded header; skipped completely)
         assertEquals(false, r03["B1-182"]?.occludedUi) // Pidgeot
 
         val r04 = byId(f04)
@@ -416,6 +416,120 @@ class VisionParityTest {
                 println("  ${top.cardId} ${top.name}: count=${c.digitResult.count} raw=${c.digitResult.rawDebug}")
             }
             assertEquals("Expected 0 OCR failures on 10-copy badges: ${failed.map { it.digitResult.rawDebug }}", 0, failed.size)
+        }
+    }
+
+    @Test
+    fun regressionDebugSessions222044And222500() {
+        val catalog = loadCatalog()
+        val sessionsRoot = File("/Users/abhin/.gemini/antigravity/brain/dc24560f-a8e0-4a7b-8de0-0c366eab9400/scratch/debug_sessions")
+        val s1 = File(sessionsRoot, "20270101_222044")
+        val s2 = File(sessionsRoot, "20270101_222500")
+        assumeTrue("Tonight's debug sessions not present", s1.exists() && s2.exists())
+
+        // 1. 222044/frame_0005.jpg: 0 null OCR counts, Wormadam/Kricketune x1 aligned, Kricketune margin >= 0.04
+        run {
+            val (argb, w, h) = loadImageArgb(File(s1, "frame_0005.jpg"))
+            val res = BadgeScanner.scanFrame(argb, w, h, catalog)
+            val byId = res.candidates.associateBy { it.topMatches.first().cardId }
+            println("222044/frame_0005: cards=${res.candidates.size} ids=${res.candidates.map { "${it.topMatches.first().cardId}(x1=${it.x1},cnt=${it.digitResult.count},m=${"%.3f".format(it.topMatches.first().margin)})" }}")
+            val expected = mapOf(
+                "A2-10" to 3, // Turtwig
+                "A2-13" to 1, // Kricketot
+                "A2-14" to 1, // Kricketune
+                "A2-15" to 10, // Burmy
+                "A2-16" to 4, // Wormadam
+                "A2-17" to 7, // Combee
+                "A2-21" to 6, // Mow Rotom
+                "A2-23" to 1, // Magmar
+                "A2-25" to 5, // Slugma
+            )
+            for ((cid, expCnt) in expected) {
+                val c = byId[cid]
+                assertTrue("Missing $cid in 222044/frame_0005 (got ${byId.keys})", c != null)
+                assertEquals("Count mismatch for $cid (raw=${c!!.digitResult.rawDebug})", expCnt, c.digitResult.count)
+            }
+            val wormadam = byId["A2-16"]!!
+            val kricketune = byId["A2-14"]!!
+            assertTrue("Wormadam x1 drifted: ${wormadam.x1}", wormadam.x1 in 378..384)
+            assertTrue("Kricketune x1 drifted: ${kricketune.x1}", kricketune.x1 in 709..715)
+            assertTrue("Kricketune margin too low: ${kricketune.topMatches.first().margin}", kricketune.topMatches.first().margin >= 0.04f)
+        }
+
+        // 2. 222044/frame_0009.jpg & frame_0015.jpg: 0 null OCR counts on all non-occluded cards
+        for (fname in listOf("frame_0009.jpg", "frame_0015.jpg")) {
+            val f = File(s1, fname)
+            if (!f.exists()) continue
+            val (argb, w, h) = loadImageArgb(f)
+            val res = BadgeScanner.scanFrame(argb, w, h, catalog)
+            val failed = res.candidates.filter { !it.occludedSortBtn && !it.occludedUi && it.digitResult.count == null }
+            println("222044/$fname: cards=${res.candidates.size} ocrFailed=${failed.size}")
+            assertEquals("Expected 0 OCR failures in 222044/$fname: ${failed.map { "${it.topMatches.first().cardId}:${it.digitResult.rawDebug}" }}", 0, failed.size)
+        }
+
+        // 3. 222044/frame_0023.jpg: collapsed header keeps top row (Sandslash A1-138, Diglett A1-139)
+        run {
+            val (argb, w, h) = loadImageArgb(File(s1, "frame_0023.jpg"))
+            val res = BadgeScanner.scanFrame(argb, w, h, catalog)
+            val ids = res.candidates.map { it.topMatches.first().cardId }.toSet()
+            assertTrue("Expected A1-138 in 222044/frame_0023, got $ids", "A1-138" in ids)
+            assertTrue("Expected A1-139 in 222044/frame_0023, got $ids", "A1-139" in ids)
+        }
+
+        // 4. 222500/frame_0067.jpg & frame_0078.jpg: expanded header skips headless top-row cards; sort btn flagged
+        for (fname in listOf("frame_0067.jpg", "frame_0078.jpg")) {
+            val (argb, w, h) = loadImageArgb(File(s2, fname))
+            val res = BadgeScanner.scanFrame(argb, w, h, catalog)
+            val ids = res.candidates.map { it.topMatches.first().cardId }.toSet()
+            val topLeaks = res.candidates.filter { it.y1 < 424 }
+            println("222500/$fname: cards=${res.candidates.size} topLeaks=${topLeaks.size} ids=$ids")
+            assertEquals("Expected 0 headless top-row cards in 222500/$fname: ${topLeaks.map { it.topMatches.first().cardId to it.y1 }}", 0, topLeaks.size)
+            for (bad in listOf("B1-228", "A3a-32", "P-B-62", "P-A-59")) {
+                assertTrue("Unexpected false match $bad in 222500/$fname", bad !in ids)
+            }
+            if (fname == "frame_0078.jpg") {
+                val krook = res.candidates.firstOrNull { it.topMatches.first().cardId == "B1-132" }
+                assertTrue("Expected B1-132 Krookodile in 222500/frame_0078", krook != null)
+                assertEquals("Expected B1-132 occludedSortBtn=true", true, krook!!.occludedSortBtn)
+            }
+        }
+
+        // 5. 222500/frame_0005.jpg: bottom-right P-A-20 Haunter has occludedSortBtn == true
+        run {
+            val (argb, w, h) = loadImageArgb(File(s2, "frame_0005.jpg"))
+            val res = BadgeScanner.scanFrame(argb, w, h, catalog)
+            val haunter = res.candidates.firstOrNull { it.topMatches.first().cardId == "P-A-20" }
+            assertTrue("Expected P-A-20 Haunter in 222500/frame_0005", haunter != null)
+            assertEquals("Expected P-A-20 occludedSortBtn=true", true, haunter!!.occludedSortBtn)
+        }
+
+        // 6. Summary across all saved JPGs in both sessions (informational before/after metrics)
+        for ((label, dir) in listOf("222044" to s1, "222500" to s2)) {
+            val jpgs = dir.listFiles { f -> f.name.endsWith(".jpg") && !f.name.contains("_badge") }?.sortedBy { it.name } ?: emptyList()
+            var ocrFail = 0
+            var ambigNonDeluxe = 0
+            var ambigDeluxe = 0
+            for (jpg in jpgs) {
+                val (argb, w, h) = loadImageArgb(jpg)
+                val res = BadgeScanner.scanFrame(argb, w, h, catalog)
+                for (c in res.candidates) {
+                    if (c.occludedSortBtn && res.layout == ScanLayout.BINDER) continue
+                    val top = c.topMatches.first()
+                    if (c.occludedUi && res.layout == ScanLayout.BINDER && (c.digitResult.count == null || top.margin < 0.04f)) continue
+                    if (c.digitResult.count == null) {
+                        ocrFail++
+                        println("  [$label/${jpg.name}] OCR_FAIL ${top.cardId} ${top.name} raw=${c.digitResult.rawDebug}")
+                    } else if (top.similarity >= 0.70f && top.margin < 0.04f) {
+                        val t2 = c.topMatches.getOrNull(1)
+                        if (t2 != null && top.name == t2.name) ambigDeluxe++
+                        else {
+                            ambigNonDeluxe++
+                            println("  [$label/${jpg.name}] AMBIG ${top.cardId}(${top.name}) vs ${t2?.cardId}(${t2?.name}) sim=${"%.3f".format(top.similarity)} m=${"%.3f".format(top.margin)} x1=${c.x1} y1=${c.y1}")
+                        }
+                    }
+                }
+            }
+            println("SUMMARY $label (${jpgs.size} saved JPGs): ocrFail=$ocrFail ambigNonDeluxe=$ambigNonDeluxe ambigDeluxe=$ambigDeluxe")
         }
     }
 }
